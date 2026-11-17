@@ -134,6 +134,8 @@ subroutine preset_parameters
   axis_srch_radius     = 99.d0
   delta_psi_GS         = 10000.d0
   newton_GS_fixbnd     = .false.
+  current_ref_fixbnd   = 1.d22
+  FB_Ip_fixbnd         = 1.d0
   newton_GS_freebnd    = .true.
   
   n_R          = 0

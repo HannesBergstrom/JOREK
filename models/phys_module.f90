@@ -571,6 +571,11 @@ module phys_module
   real*8  :: axis_srch_radius  !< Magnetic axis will be searched inside a circle with this radius
   real*8  :: delta_psi_GS      !< Expected psi_bnd - psi_axis for the final equilibrium  
   logical :: newton_GS_fixbnd  !< Newton instead of Picard iterations for fixed-boundary equilibria?
+  real*8  :: current_ref_fixbnd  !< Target total toroidal current |Ip| [A] for fixed-boundary equilibria. FF' is rescaled
+                                 !< by FF_fact_fixbnd during the GS iterations to match it (only magnitude is used; >1.d20: off)
+  real*8  :: FB_Ip_fixbnd        !< Relaxation of the FF' scale factor update for current_ref_fixbnd (1: full update)
+  real*8  :: FF_fact_fixbnd = 1.d0 !< Factor applied to the FF' profile; determined by the fixed-boundary Ip feedback
+                                   !< and stored in the restart file (not an input parameter)
   logical :: newton_GS_freebnd !< Newton instead of Picard iterations for free-boundary equilibria?
   logical :: equil_initialized = .false. !< Workaround to prevent determining lcfs shape when the equilibrium hasn't been initialized (by restarting or calling equilibrium)
  

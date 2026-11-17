@@ -1539,6 +1539,9 @@ subroutine import_hdf5_restart(node_list, element_list, filename, format_rst, er
   call HDF5_integer_reading(file_id,index_start,'index_now')
   index_now = index_start
   call HDF5_real_reading(file_id,t_start,'t_now')
+  ! --- FF' scale factor from the fixed-boundary Ip feedback (absent in older restart files => keep current value)
+  call h5lexists_f(file_id,'FF_fact_fixbnd',flag_exists,err_exists)
+  if (flag_exists .and. err_exists == 0) call HDF5_real_reading(file_id,FF_fact_fixbnd,'FF_fact_fixbnd')
   call HDF5_char_reading(file_id,t_current_prof_initialized,'current_prof_initialized')
   if (t_current_prof_initialized .eq. 'T') then
     current_prof_initialized = .true.

@@ -51,6 +51,7 @@ real*8     :: sigmas(22), dZ_axis, dR_axis, Z_axis_int, Z_axis_old, R_axis_old, 
 integer    :: n_grids(12)
 logical    :: freeboundary_equil2
 real*8     :: T_prof, T_0_old, FF_0_old, T_1_old, FF_1_old
+real*8     :: current_pprime, current_FF, FF_fact_old, FF_fact_new
 real*8, allocatable     :: T_profile(:)
 real*8     :: density_prof
 real*8, allocatable     :: density_profile(:)
@@ -84,6 +85,14 @@ if (my_id .eq. 0) then
     write(*,*) ' '
   endif
 
+endif
+
+if ((my_id .eq. 0) .and. (current_ref_fixbnd .lt. 1.d20) .and. newton_GS_fixbnd) then
+  write(*,*) ' '
+  write(*,*) ' WARNING: current_ref_fixbnd (Ip feedback on FF'') is used together with newton_GS_fixbnd.'
+  write(*,*) '          The Newton linearisation does not include the change of the FF'' scale factor,'
+  write(*,*) '          which can prevent convergence. Use newton_GS_fixbnd=.false. (Picard) instead.'
+  write(*,*) ' '
 endif
 
 freeboundary_equil2 = freeboundary_equil
@@ -157,6 +166,32 @@ if (my_id == 0) then
 
     write(*,'(A,1f14.8)')                       ' PSI_BND - PSI_AXIS : ', ES%psi_bnd-ES%psi_axis 
 
+    ! --- Ip feedback for the fixed-boundary equilibrium: rescale FF' (not p') such that the total toroidal
+    !     current matches |current_ref_fixbnd|. Without this constraint, a plasma that does not fill the
+    !     computational domain (e.g. limiter plasma with a vacuum region) can converge to a solution with a
+    !     different LCFS and total current although FF'(psi_n) is the same.
+    if (current_ref_fixbnd .lt. 1.d20) then
+      FF_fact_old    = FF_fact_fixbnd
+      call integral_current(node_list,element_list,ES%psi_axis,ES%psi_bnd, xpoint2, xcase2, ES%Z_xpoint, current_tot)
+      FF_fact_fixbnd = 0.d0                                     ! contribution of the pressure gradient only
+      call integral_current(node_list,element_list,ES%psi_axis,ES%psi_bnd, xpoint2, xcase2, ES%Z_xpoint, current_pprime)
+      FF_fact_fixbnd = FF_fact_old
+      current_FF     = (current_tot - current_pprime) / FF_fact_old   ! FF' contribution for a scale factor of one
+      if (abs(current_FF) .gt. 1.d-12*abs(current_ref_fixbnd)) then
+        FF_fact_new = (sign(abs(current_ref_fixbnd),current_FF) - current_pprime) / current_FF
+        FF_fact_new = FF_fact_old + FB_Ip_fixbnd * (FF_fact_new - FF_fact_old)
+        if (FF_fact_new .gt. 0.d0) then
+          FF_fact_fixbnd = FF_fact_new
+        else
+          write(*,*) ' WARNING: fixed-boundary Ip feedback would give a non-positive FF'' factor; keeping previous value'
+        endif
+      else
+        write(*,*) ' WARNING: fixed-boundary Ip feedback: FF'' current is zero; keeping previous factor'
+      endif
+      write(*,'(A,es14.6,A,f10.6,A,f12.6)') ' Fixed-bnd Ip feedback: Ip before update [A] = ', current_tot, &
+           ' , FF_fact_fixbnd: ', FF_fact_old, ' -> ', FF_fact_fixbnd
+    endif
+
     call poisson(my_id,-1,node_list,element_list,bnd_node_list,bnd_elm_list,3,1,1, &
                  ES%psi_axis,ES%psi_bnd,xpoint2,xcase2,ES%Z_xpoint,freeboundary_equil,refinement,iter)   !----------- for GS use -1
 
@@ -185,6 +220,7 @@ if (my_id == 0) then
     
     if ( (iter > 1) .and. (diff < equil_accuracy) ) then
       write(*,'(A,I4,A)') ' Fixed boundary equilibrium converged: after', iter, ' iterations'
+      if (current_ref_fixbnd .lt. 1.d20) write(*,'(A,f12.8)') ' Final FF'' scale factor FF_fact_fixbnd = ', FF_fact_fixbnd
       exit
     else if ( iter == n_iter) then
       write(*,'(A,ES10.3)') ' WARNING: Fixed boundary equilibrium not fully converged: diff=', diff

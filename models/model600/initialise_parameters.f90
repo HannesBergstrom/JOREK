@@ -179,6 +179,7 @@ namelist /in1/  tstep, nstep, tstep_n, nstep_n,                     &
                 index_main_imp,                                     &
                 amix, amix_freeb, equil_accuracy, use_imp_adas,     &
                 equil_accuracy_freeb, current_ref, FB_Ip_position,  &
+                current_ref_fixbnd, FB_Ip_fixbnd,                   &
                 FB_Ip_integral, Z_axis_ref, FB_Zaxis_position,      &
                 FB_Zaxis_derivative,FB_Zaxis_integral, start_VFB,   &
                 n_feedback_current, n_feedback_vertical,            &

@@ -769,6 +769,8 @@ write(*,'(1x,a)',advance='no') ' USE_DOMM            : '
   write(*,REAL_FMT) 'equil_accuracy        ', equil_accuracy
   write(*,REAL_FMT) 'axis_srch_radius      ', axis_srch_radius
   write(*,REAL_FMT) 'delta_psi_GS          ', delta_psi_GS
+  write(*,REAL_FMT) 'current_ref_fixbnd    ', current_ref_fixbnd
+  write(*,REAL_FMT) 'FB_Ip_fixbnd          ', FB_Ip_fixbnd
   write(*,LOGI_FMT) 'newton_GS_fixbnd      ', newton_GS_fixbnd
   write(*,LOGI_FMT) 'newton_GS_freebnd     ', newton_GS_freebnd
   
