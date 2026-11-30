@@ -1379,6 +1379,8 @@ do i=1,n_vertex_max
           
           ! RE diffusivities
           Dre_prof = Dre_iso
+          ! Optional psi_N-dependent RE perp. diffusivity (same parametrisation as D_perp), added to Dre_iso
+          if ( any(Dre_perp(:) /= 0.d0) ) Dre_prof = Dre_prof + get_dperp(psi_norm, D_perp_sp=Dre_perp)
           Dre_perp_num = Dre_num
 
           ! --- Perpendicular heat diffusivities

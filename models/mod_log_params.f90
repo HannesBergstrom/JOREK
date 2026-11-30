@@ -1058,6 +1058,7 @@ write(*,'(1x,a)',advance='no') ' USE_DOMM            : '
      write(*,REAL_FMT) 'Dre_par             ',  Dre_par
      write(*,REAL_FMT) 'Dre_iso        	    ',  Dre_iso
      write(*,REAL_FMT) 'Dre_num             ',  Dre_num
+     write(*,REAL_FMT) 'Dre_perp            ',  Dre_perp(1:6)
      write(*,REAL_FMT) 'vpar_re_sign        ',  vpar_re_sign
 #endif
 

@@ -303,6 +303,7 @@ if (my_id .eq. 0) then
   call MPI_PACK(Dre_par,                1,MPI_REAL8,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
   call MPI_PACK(Dre_iso,                1,MPI_REAL8,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
   call MPI_PACK(Dre_num,                1,MPI_REAL8,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
+  call MPI_PACK(Dre_perp,              10,MPI_REAL8,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
   call MPI_PACK(impdens_init,           1,MPI_REAL8,buffer,bufsize,position,MPI_COMM_WORLD,ierr)
   call MPI_PACK(Dcontrad,                                       1,MPI_LOGICAL,buffer,bufsize,position,MPI_COMM_WORLD,ierr)  
   
@@ -1344,6 +1345,7 @@ if (my_id .ne. 0) then
   call MPI_UNPACK(buffer,bufsize,position,Dre_par,                1,MPI_REAL8,MPI_COMM_WORLD,ierr)
   call MPI_UNPACK(buffer,bufsize,position,Dre_iso,                1,MPI_REAL8,MPI_COMM_WORLD,ierr)
   call MPI_UNPACK(buffer,bufsize,position,Dre_num,                1,MPI_REAL8,MPI_COMM_WORLD,ierr)
+  call MPI_UNPACK(buffer,bufsize,position,Dre_perp,              10,MPI_REAL8,MPI_COMM_WORLD,ierr)
   call MPI_UNPACK(buffer,bufsize,position,impdens_init,  	  1,MPI_REAL8,MPI_COMM_WORLD,ierr)
 
   call MPI_UNPACK(buffer,bufsize,position,Dcontrad,                                       1,MPI_LOGICAL,MPI_COMM_WORLD,ierr)

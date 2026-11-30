@@ -354,6 +354,7 @@ module phys_module
   real*8  :: Dre_par		          !< RE parallel diffusivity
   real*8  :: Dre_iso			  !< RE parallel diffusivity
   real*8  :: Dre_num  			  !< RE parallel diffusivity
+  real*8  :: Dre_perp(10) = 0.d0      !< RE perp. diffusivity profile (same parametrisation as D_perp), added to Dre_iso
 
   logical :: Dcontrad  			  !< Deuterium continuous radiation .t. or .f.
   
