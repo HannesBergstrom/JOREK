@@ -47,6 +47,7 @@ private
 ! --- namelist parameters
 public :: re_kinetic_equilibrium, re_eq_dist_file, re_eq_dist_format,          &
           re_eq_q_file, re_eq_match_mode, re_eq_map_mode,                      &
+          re_eq_nprof_file,                                                    &
           re_eq_I_RE,                                                          &
           re_eq_xi_min, re_eq_alpha_out, re_eq_tol_q, re_eq_tol_q_soft,        &
           re_eq_edge_taper, re_eq_l_beam, re_eq_l_beam_width,                  &
@@ -75,6 +76,17 @@ logical            :: re_kinetic_equilibrium = .false. !< master switch: RE drif
 character(len=256) :: re_eq_dist_file   = 'none'      !< RE momentum distribution table
 character(len=32)  :: re_eq_dist_format = 'ekin_xi_w' !< table format (see re_eq_read_distribution)
 character(len=256) :: re_eq_q_file      = 'none'      !< target q profile table: psihat_n, q_t
+character(len=256) :: re_eq_nprof_file  = 'none'      !< optional INITIAL GUESS of the RE profile: two
+                                                      !< columns Psi_N, n_RE (flux-surface average, in
+                                                      !< JOREK units, e.g. jorek2_postproc 'expressions
+                                                      !< Psi_N nre' + 'average' of a fluid RE run; '#'
+                                                      !< lines skipped). The JOREK-unit density is
+                                                      !< constant on a flux surface (SI = it / R), the
+                                                      !< same form as w*Nprof/R, so Nprof(l) ~ n_RE(Psi_N
+                                                      !< = l). Only the SHAPE is used; the label is
+                                                      !< identified with Psi_N, exact for a negligible
+                                                      !< drift shift. 'none' (default): cylindrical
+                                                      !< guess from the target q.
 character(len=16)  :: re_eq_match_mode  = 'full_q'    !< 'full_q': match q_t incl. amplitude, I_RE is an output;
                                                       !< 'q_shape': match the shape at prescribed re_eq_I_RE
 character(len=16)  :: re_eq_map_mode    = 'contour'   !< label map Ahat<->psihat: 'contour' (default;
@@ -1132,9 +1144,147 @@ subroutine re_eq_init_nprof(my_id)
     re_nprof(k) = re_nprof(k) * R_geo / (EL_CHG * vbar)
   enddo
 
+  ! --- optional: replace the SHAPE by a fluid RE density profile. The
+  !     q-based guess above is still computed: its integral sets the
+  !     amplitude, which matters only in full_q mode (q_shape rescales to
+  !     re_eq_I_RE every inner iteration anyway).
+  if (trim(re_eq_nprof_file) .ne. 'none') call re_eq_nprof_from_file()
+
   call re_eq_apply_beam_envelope()
 
 end subroutine re_eq_init_nprof
+
+
+!=======================================================================
+!> Initial-guess Nprof SHAPE from a flux-surface-averaged RE density table
+!> (re_eq_nprof_file), e.g. from a fluid RE run. Replaces the shape of the
+!> q-based guess already in re_nprof, keeping its integral over the label.
+!>
+!> The label l is identified with Psi_N of the table: exact for a class
+!> with negligible drift shift, and only the starting point of the q
+!> iteration otherwise. Table content beyond Psi_N = 1 has no drift
+!> surface to go to (the labels end at the loss boundary) and is dropped;
+!> the dropped share is reported. A floor of 1e-3 of the peak is kept for
+!> the same reason as in the q-based guess: the outer update is
+!> multiplicative, so a label starting at exactly zero could never recover.
+subroutine re_eq_nprof_from_file()
+  implicit none
+  integer, parameter :: max_rows = 100000
+  integer :: iunit, ierr, n, ipos, k, i, ipass
+  real*8  :: cols(2), x, w
+  real*8, allocatable :: tp(:), tv(:)
+  real*8  :: Nn(re_eq_n_l), Ns(re_eq_n_l), sum_q, sum_f, int_in, int_all, lost
+  logical :: has_pos, has_neg
+  character(len=1024) :: line
+
+  allocate(tp(max_rows), tv(max_rows))
+  iunit = 439
+  open(iunit, file=trim(re_eq_nprof_file), status='old', action='read', iostat=ierr)
+  if (ierr .ne. 0) then
+    write(*,*) 'ERROR: cannot open re_eq_nprof_file: ', trim(re_eq_nprof_file)
+    stop 1
+  endif
+  n = 0;  has_pos = .false.;  has_neg = .false.
+  do
+    read(iunit,'(A)',iostat=ierr) line
+    if (ierr .ne. 0) exit
+    ipos = index(line, '#')
+    if (ipos .gt. 0) line = line(1:ipos-1)
+    if (len_trim(line) .eq. 0) cycle
+    read(line,*,iostat=ierr) cols
+    if (ierr .ne. 0) then
+      write(*,*) 'ERROR: re_eq: expected 2 columns (Psi_N n_RE) in ', trim(re_eq_nprof_file)
+      stop 1
+    endif
+    n = n + 1
+    if (n .gt. max_rows) then
+      write(*,*) 'ERROR: more than ', max_rows, ' rows in ', trim(re_eq_nprof_file)
+      stop 1
+    endif
+    if (n .gt. 1) then
+      if (cols(1) .le. tp(n-1)) then
+        write(*,*) 'ERROR: re_eq: Psi_N (column 1) must increase strictly in ', &
+                   trim(re_eq_nprof_file)
+        stop 1
+      endif
+    endif
+    tp(n) = cols(1)
+    tv(n) = cols(2)
+    if (tv(n) .gt. 0.d0) has_pos = .true.
+    if (tv(n) .lt. 0.d0) has_neg = .true.
+  enddo
+  close(iunit)
+  if (n .lt. 2) then
+    write(*,*) 'ERROR: re_eq_nprof_file needs at least 2 rows: ', trim(re_eq_nprof_file)
+    stop 1
+  endif
+  ! a density is positive; a column of a single sign is taken by magnitude
+  if (has_pos .and. has_neg) then
+    write(*,'(A)') ' WARNING: re_eq: re_eq_nprof_file n_RE has both signs; negative'
+    write(*,'(A)') '          values are clipped to zero before the floor is applied'
+    tv(1:n) = max(tv(1:n), 0.d0)
+  else
+    tv(1:n) = abs(tv(1:n))
+  endif
+
+  ! --- share of the table beyond Psi_N = 1 (trapezoid in Psi_N; a proxy for
+  !     the current share, exact only for a flux-surface-area weight ~ const)
+  int_in = 0.d0;  int_all = 0.d0
+  do i = 2, n
+    w = 0.5d0 * (tv(i) + tv(i-1)) * (tp(i) - tp(i-1))
+    int_all = int_all + w
+    if (tp(i) .le. 1.d0) then
+      int_in = int_in + w
+    else if (tp(i-1) .lt. 1.d0) then
+      int_in = int_in + w * (1.d0 - tp(i-1)) / (tp(i) - tp(i-1))
+    endif
+  enddo
+  lost = 0.d0
+  if (int_all .gt. 0.d0) lost = 1.d0 - int_in / int_all
+
+  ! --- linear interpolation onto the label grid (end values held outside)
+  do k = 1, re_eq_n_l
+    x = re_nprof_l(k)
+    if (x .le. tp(1)) then
+      Nn(k) = tv(1)
+    else if (x .ge. tp(n)) then
+      Nn(k) = tv(n)
+    else
+      i = 2
+      do while (tp(i) .lt. x)
+        i = i + 1
+      enddo
+      Nn(k) = tv(i-1) + (tv(i) - tv(i-1)) * (x - tp(i-1)) / (tp(i) - tp(i-1))
+    endif
+  enddo
+  deallocate(tp, tv)
+
+  ! --- light smoothing against postproc noise (3 passes of [1/4,1/2,1/4],
+  !     width ~ 1.5 label intervals)
+  do ipass = 1, 3
+    Ns = Nn
+    do k = 2, re_eq_n_l - 1
+      Ns(k) = 0.25d0*Nn(k-1) + 0.5d0*Nn(k) + 0.25d0*Nn(k+1)
+    enddo
+    Nn = Ns
+  enddo
+
+  if (maxval(Nn) .le. 0.d0) then
+    write(*,*) 'ERROR: re_eq: re_eq_nprof_file gives no positive density inside Psi_N <= 1'
+    stop 1
+  endif
+  Nn = max(Nn, 1.d-3 * maxval(Nn))
+
+  sum_q = sum(re_nprof(1:re_eq_n_l))
+  sum_f = sum(Nn)
+  re_nprof(1:re_eq_n_l) = Nn * (sum_q / sum_f)
+
+  write(*,'(A,A,A)')  '   initial Nprof guess  : shape from ', trim(re_eq_nprof_file), &
+    ' (label = Psi_N)'
+  if (lost .gt. 1.d-3) &
+    write(*,'(A,F6.2,A)') '                          ', 100.d0*lost, &
+      '% of the table (by Psi_N integral) lies beyond Psi_N = 1 and is dropped'
+end subroutine re_eq_nprof_from_file
 
 
 !=======================================================================
