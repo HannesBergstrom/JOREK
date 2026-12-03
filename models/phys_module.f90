@@ -503,6 +503,7 @@ module phys_module
   real*8  :: ksi_ion            !< Energy cost of each ionization, ksi_ion / mu_0 / (gamma-1) / e = 13.7 eV
   real*8  :: delta_n_convection !< Switch to activate the convection term for neutrals (at the plasma velocity)
   real*8  :: nimp_bg(n_imp_max) !< Density of background impurities (in \f$m^{-3}\f$)
+  logical :: bg_imp_radiation   !< Include radiation from the background impurities (nimp_bg)
   integer :: index_main_imp     !< Index of the main impurity species (in imp_type and nimp_bg) solved with continuity equation
                                
   !> @name Shattered Pellet Injection related input parameters

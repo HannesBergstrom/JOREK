@@ -827,6 +827,7 @@ subroutine preset_parameters
   D_neutral_p = 1.d-5
   delta_n_convection = 0
   nimp_bg = 0.
+  bg_imp_radiation = .true.
 
   n_adas = 1
   adas_dir = ' '

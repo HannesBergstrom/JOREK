@@ -28,7 +28,7 @@ use mod_neutral_source
 use mod_injection_source
 use mod_bootstrap_functions
 use mod_atomic_coeff_deuterium, only : atomic_coeff_deuterium, rec_rate_to_kinetic
-use mod_impurity, only: radiation_function, radiation_function_linear
+use mod_impurity, only: radiation_function, radiation_function_linear, bg_imp_bound_states, n_bg_states_max
 use mod_sources
 use mod_model_settings
 use mod_plasma_functions
@@ -6052,6 +6052,11 @@ subroutine construct_radiation_parameters()
     end if 
   end if
   
+  if (.not. bg_imp_radiation) then   ! switch off background-impurity radiation
+    frad_bg     = 0.
+    dfrad_bg_dT = 0.
+  end if
+
   ! --- Radiative function for the main impurity, using interpolation
   Lrad     = 0.
   dLrad_dT = 0.
@@ -6081,6 +6086,12 @@ subroutine compute_re_sources
 
 implicit none
 
+! Frozen background impurities (nimp_bg): bound states seen by the REs
+integer :: n_bg, k_bg
+real*8  :: n_bg_j(n_bg_states_max), Z_bg_j(n_bg_states_max), Z0_bg_j(n_bg_states_max)
+real*8  :: lnI_bg_j(n_bg_states_max), lna_bg_j(n_bg_states_max)
+real*8  :: dZ_eff_bg, Z_eff_re, w_bg, Nb_bg
+
   if (with_impurities .eqv. .false.) then
     ne_SI = r0_corr * 1.d20 * central_density
     Z_eff = 1.d0
@@ -6101,6 +6112,15 @@ implicit none
   ne_total_si = central_density*1.d20 * ( r0 + rn0 )
   if (with_impurities) then
     ne_total_si = ne_total_si + central_density*1.d20 * ( alpha_e * rimp0 + m_i_over_m_imp*rimp0* ( float(atomnum_imp) - Z_imp) )
+  endif
+
+  ! Frozen background impurities: add bound electrons and Z_eff (D+ reduced); free n_e unchanged
+  n_bg     = 0
+  Z_eff_re = Z_eff
+  if (any(nimp_bg > 0.d0)) then
+    call bg_imp_bound_states(ne_SI, Te_corr_eV, n_bg, n_bg_j, Z_bg_j, Z0_bg_j, lnI_bg_j, lna_bg_j, dZ_eff_bg)
+    Z_eff_re    = Z_eff + dZ_eff_bg
+    ne_total_si = ne_total_si + sum( n_bg_j(1:n_bg) * (Z_bg_j(1:n_bg) - Z0_bg_j(1:n_bg)) )
   endif
   
   ! Contribution from neutral deuterium
@@ -6125,12 +6145,22 @@ implicit none
       end do
     endif
   endif
+
+  do k_bg = 1, n_bg
+    w_bg  = n_bg_j(k_bg) / ne_SI
+    Nb_bg = Z_bg_j(k_bg) - Z0_bg_j(k_bg)
+    sum1 = sum1 + w_bg * Nb_bg
+    sum2 = sum2 + w_bg * Nb_bg * lnI_bg_j(k_bg)
+    sum3 = sum3 + w_bg * ( Z_bg_j(k_bg)**2 - Z0_bg_j(k_bg)**2 )
+    sum4 = sum4 + w_bg * ( ( Z_bg_j(k_bg)**2 - Z0_bg_j(k_bg)**2 ) * lna_bg_j(k_bg) - (2.d0/3.d0) * Nb_bg**2 )
+    sum5 = sum5 + w_bg * Z_bg_j(k_bg)**2
+  end do
   
   
     ! Computing Ec_eff
     nus0 = 1.d0 + 1.d0/Clogc * (sum2 - sum1)
     nus1 = 0.5d0/Clogc * ( 1.d0 + 3.d0*sum1)
-    nud0 = 1.d0 + Z_eff + 1.d0/Clogc * sum4
+    nud0 = 1.d0 + Z_eff_re + 1.d0/Clogc * sum4
     nud1 = 1.d0/Clogc * sum5
     phibr0 = 0.35d0 * ALPHA_FINE_STRUCTURE /  Clogc * sum5
     phibr1 = 0.2d0 * ALPHA_FINE_STRUCTURE /  Clogc * sum5
@@ -6208,6 +6238,20 @@ implicit none
      end do
     endif
    endif
+   do k_bg = 1, n_bg
+     w_bg  = n_bg_j(k_bg) / ne_SI
+     Nb_bg = Z_bg_j(k_bg) - Z0_bg_j(k_bg)
+     hjk   = ( pstar_old * sqrt(gamma_of_pstar-1.d0) * exp(lnI_bg_j(k_bg)) ) **5.d0
+     d_hjk_dpstar = 5.d0 * ( pstar_old * sqrt(gamma_of_pstar-1.d0) * exp(lnI_bg_j(k_bg)) ) **4.d0 * exp(lnI_bg_j(k_bg)) &
+                    * ( sqrt(gamma_of_pstar-1.d0) + pstar_old**2 / ( 2.d0 * gamma_of_pstar * sqrt(gamma_of_pstar-1.d0) ) )
+     paj32 = (pstar_old * exp(lna_bg_j(k_bg)))**1.5d0
+     sum6  = sum6  + w_bg * Nb_bg * (1.d0/5.d0) * log( 1.d0 + hjk )
+     sum6D = sum6D + w_bg * Nb_bg * (1.d0/5.d0) / ( 1.d0 + hjk ) * d_hjk_dpstar
+     sum7  = sum7  + w_bg * ( 2.d0/3.d0 * ( Z_bg_j(k_bg)**2 - Z0_bg_j(k_bg)**2 ) * log( paj32 + 1.d0 ) &
+                            - 2.d0/3.d0 * Nb_bg**2 * paj32 / ( paj32 + 1.d0 ) )
+     sum7D = sum7D + w_bg * ( 2.d0/3.d0 * ( Z_bg_j(k_bg)**2 - Z0_bg_j(k_bg)**2 ) / ( paj32 + 1.d0 ) * 3.d0/2.d0 * sqrt(pstar_old) * exp(lna_bg_j(k_bg))**1.5d0 &
+                            - 2.d0/3.d0 * Nb_bg**2 * 3.d0/2.d0 / pstar_old * paj32 / ( paj32 + 1.d0 )**2 )
+   end do
 
     !nus = (1.d0/Clogc) * ( Clogee + sum1 * ( log (pstar_old* sqrt(gamma_of_pstar-1.d0)) - beta_of_pstar**2.d0 ) + sum2 )
     !nud = (1.d0/Clogc) * ( Clogee + Clogei*Z_eff + sum3 *log(pstar_old) + sum4 )
@@ -6215,10 +6259,10 @@ implicit none
     !nudprime = (1.d0/Clogc) * ( pstar_old/(2.d0*(gamma_of_pstar-1.d0) * gamma_of_pstar) + Z_eff/pstar_old  + sum3/pstar_old ) 
         
     nus = (1.d0/Clogc) * ( Clogee - sum1 * beta_of_pstar**2.d0 + sum6 )
-    nud = (1.d0/Clogc) * ( Clogee + Clogei*Z_eff + sum7 )
+    nud = (1.d0/Clogc) * ( Clogee + Clogei*Z_eff_re + sum7 )
 
     nusprime = (1.d0/Clogc) * ( dClogee_dpstar  - sum1 * 4.d0 * (pstar_old/(1.d0+pstar_old**2))**3 + sum6D  )
-    nudprime = (1.d0/Clogc) * ( dClogee_dpstar  + Z_eff * dClogei_dpstar + sum7D )
+    nudprime = (1.d0/Clogc) * ( dClogee_dpstar  + Z_eff_re * dClogei_dpstar + sum7D )
 
     !nusprime = (1.d0/Clogc) * ( pstar_old/(2.d0*(gamma_of_pstar-1.d0) * gamma_of_pstar) + sum1 * 4.d0 * (pstar_old/(1.d0+pstar_old**2))**3 + sum6D  )
     !nudprime = (1.d0/Clogc) * ( pstar_old/(2.d0*(gamma_of_pstar-1.d0) * gamma_of_pstar) + Z_eff/pstar_old + sum7D )

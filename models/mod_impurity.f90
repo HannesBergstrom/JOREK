@@ -2,7 +2,73 @@ module mod_impurity
 
   use constants
 
-  contains 
+  ! Screening constants for the RE collision operator (Hesslow et al., PPCF 60 074010 (2018), table A1):
+  ! ln(1/I_j) with I_j normalized to m_e c^2, and ln(a_bar_j), for charge states 0..Z-1
+  real*8,  parameter, private :: lnI_Ar(0:17) = (/ 7.9d0, 7.8d0, 7.6d0, 7.5d0, 7.3d0, 7.2d0, 7.d0, 6.8d0, 6.6d0, &
+                                                   6.5d0, 6.4d0, 6.2d0, 6.1d0, 5.9d0, 5.7d0, 5.3d0, 4.7d0, 4.7d0 /)
+  real*8,  parameter, private :: lna_Ar(0:17) = (/ 4.6d0, 4.5d0, 4.4d0, 4.4d0, 4.3d0, 4.2d0, 4.1d0, 4.d0, 3.9d0, &
+                                                   3.8d0, 3.7d0, 3.6d0, 3.6d0, 3.5d0, 3.3d0, 3.1d0, 2.6d0, 2.5d0 /)
+  real*8,  parameter, private :: lnI_Ne(0:9)  = (/ 8.2d0, 8.d0, 7.9d0, 7.7d0, 7.5d0, 7.3d0, 7.d0, 6.6d0, 5.9d0, 5.8d0 /)
+  real*8,  parameter, private :: lna_Ne(0:9)  = (/ 4.7d0, 4.6d0, 4.5d0, 4.4d0, 4.3d0, 4.1d0, 4.d0, 3.7d0, 3.2d0, 3.1d0 /)
+  integer, parameter          :: n_bg_states_max = 90   !< n_imp_max species x 18 bound charge states
+
+  contains
+
+  !> Partially ionized charge states of the frozen background impurities (nimp_bg) for the RE
+  !! avalanche source: coronal equilibrium at the local n_e and T_e. As in the rest of the
+  !! background-impurity model, the free-electron density is not modified; quasi-neutrality is
+  !! kept by reducing the D+ density, which gives the Z_eff increment dZ_eff.
+  !! Only Ar and Ne have the required screening constants.
+  subroutine bg_imp_bound_states(ne_SI, Te_eV, n_st, n_j, Z_j, Z0_j, lnI_j, lna_j, dZ_eff)
+
+    use phys_module, only: n_adas, index_main_imp, nimp_bg, imp_type, imp_cor
+
+    implicit none
+
+    real*8,  intent(in)  :: ne_SI           !< Free-electron density [m^-3]
+    real*8,  intent(in)  :: Te_eV           !< Electron temperature [eV]
+    integer, intent(out) :: n_st            !< Number of states returned
+    real*8,  intent(out) :: n_j(:), Z_j(:), Z0_j(:)   !< Density [m^-3], atomic number, charge state
+    real*8,  intent(out) :: lnI_j(:), lna_j(:)        !< ln(1/I_j), ln(a_bar_j)
+    real*8,  intent(out) :: dZ_eff          !< sum over all states of n_j (Z0_j^2 - Z0_j) / ne_SI
+
+    integer :: i_imp, iz, n_Z
+    real*8  :: P(0:18)
+
+    n_st   = 0
+    dZ_eff = 0.d0
+    if (.not. allocated(imp_cor)) then
+      write(*,*) 'ERROR: RE avalanche with background impurities needs ADAS data (use_imp_adas = .t., nimp_bg(1) > 0)'
+      stop
+    endif
+    do i_imp = 1, n_adas
+      if (i_imp == index_main_imp .or. nimp_bg(i_imp) <= 0.d0) cycle
+      select case (trim(imp_type(i_imp)))
+        case ('Ar')
+          n_Z = 18
+        case ('Ne')
+          n_Z = 10
+        case default
+          write(*,*) 'ERROR: RE avalanche with background impurity ', trim(imp_type(i_imp)), ' not implemented (only Ar, Ne)'
+          stop
+      end select
+      call imp_cor(i_imp)%interp_linear(density=log10(ne_SI), temperature=log10(Te_eV*EL_CHG/K_BOLTZ), p_out=P(0:n_Z))
+      do iz = 0, n_Z
+        dZ_eff = dZ_eff + nimp_bg(i_imp) * P(iz) * real(iz*iz - iz, 8) / ne_SI
+        if (iz == n_Z) cycle   ! fully ionized: no bound electrons
+        n_st        = n_st + 1
+        n_j(n_st)   = nimp_bg(i_imp) * P(iz)
+        Z_j(n_st)   = real(n_Z, 8)
+        Z0_j(n_st)  = real(iz, 8)
+        if (n_Z == 18) then
+          lnI_j(n_st) = lnI_Ar(iz);  lna_j(n_st) = lna_Ar(iz)
+        else
+          lnI_j(n_st) = lnI_Ne(iz);  lna_j(n_st) = lna_Ne(iz)
+        endif
+      end do
+    end do
+
+  end subroutine bg_imp_bound_states
 
   subroutine init_imp_adas(my_id)
 

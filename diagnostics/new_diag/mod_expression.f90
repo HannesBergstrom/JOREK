@@ -23,7 +23,7 @@ module mod_expression
   use mod_basisfunctions
   use mod_bootstrap_functions
   use mod_poloidal_currents
-  use mod_impurity, only: radiation_function, radiation_function_linear
+  use mod_impurity, only: radiation_function, radiation_function_linear, bg_imp_bound_states, n_bg_states_max
   use mod_atomic_coeff_deuterium, only : atomic_coeff_deuterium
   use mod_plasma_functions
 
@@ -690,6 +690,9 @@ module mod_expression
 
     ! For Ec_tot, Ec_eff and S_avalanche calculations
     real*8     :: Ec_tot, ne_SI_re, Z_eff_temp, Te_corr_eV_temp
+    integer    :: n_bg, k_bg
+    real*8     :: n_bg_j(n_bg_states_max), Z_bg_j(n_bg_states_max), Z0_bg_j(n_bg_states_max)
+    real*8     :: lnI_bg_j(n_bg_states_max), lna_bg_j(n_bg_states_max), dZ_eff_bg, w_bg, Nb_bg
     integer*4  :: atomnum_imp
     real*8, dimension(0:9) :: Iconst_Ne, aconst_Ne
     real*8, dimension(0:17) :: Iconst_Ar, aconst_Ar
@@ -1812,6 +1815,13 @@ max_pstariter = 80
 #ifdef WITH_impurities
     ne_total_si = ne_total_si + central_density*1.d20 * ( beta_imp * rimp0 + m_i_over_m_imp*rimp0* ( float(atomnum_imp) - Z_imp) )
 #endif
+  ! Frozen background impurities: add bound electrons and Z_eff (D+ reduced); free n_e unchanged
+  n_bg = 0
+  if (any(nimp_bg > 0.d0)) then
+    call bg_imp_bound_states(ne_SI_re, Te_corr_eV_temp, n_bg, n_bg_j, Z_bg_j, Z0_bg_j, lnI_bg_j, lna_bg_j, dZ_eff_bg)
+    Z_eff_temp  = Z_eff_temp + dZ_eff_bg
+    ne_total_si = ne_total_si + sum( n_bg_j(1:n_bg) * (Z_bg_j(1:n_bg) - Z0_bg_j(1:n_bg)) )
+  endif
   call E_Cr(Te0_corr, ne_total_si/(1.d20 *central_density), Ec_tot)
   Ec_tot = Ec_tot / sqrt(MU_ZERO * central_mass * atomic_mass_unit * central_density*1.d20)    ! to convert to SI units 
   
@@ -1837,6 +1847,15 @@ max_pstariter = 80
      end do
   endif
 #endif
+  do k_bg = 1, n_bg
+    w_bg  = n_bg_j(k_bg) / ne_SI_re
+    Nb_bg = Z_bg_j(k_bg) - Z0_bg_j(k_bg)
+    sum1 = sum1 + w_bg * Nb_bg
+    sum2 = sum2 + w_bg * Nb_bg * lnI_bg_j(k_bg)
+    sum3 = sum3 + w_bg * ( Z_bg_j(k_bg)**2 - Z0_bg_j(k_bg)**2 )
+    sum4 = sum4 + w_bg * ( ( Z_bg_j(k_bg)**2 - Z0_bg_j(k_bg)**2 ) * lna_bg_j(k_bg) - (2.d0/3.d0) * Nb_bg**2 )
+    sum5 = sum5 + w_bg * Z_bg_j(k_bg)**2
+  end do
   
   
     ! Computing Ec_eff
@@ -1919,6 +1938,20 @@ max_pstariter = 80
      end do
     endif
 #endif
+   do k_bg = 1, n_bg
+     w_bg  = n_bg_j(k_bg) / ne_SI_re
+     Nb_bg = Z_bg_j(k_bg) - Z0_bg_j(k_bg)
+     hjk   = ( pstar_old * sqrt(gamma_of_pstar-1.d0) * exp(lnI_bg_j(k_bg)) ) **5.d0
+     d_hjk_dpstar = 5.d0 * ( pstar_old * sqrt(gamma_of_pstar-1.d0) * exp(lnI_bg_j(k_bg)) ) **4.d0 * exp(lnI_bg_j(k_bg)) &
+                    * ( sqrt(gamma_of_pstar-1.d0) + pstar_old**2 / ( 2.d0 * gamma_of_pstar * sqrt(gamma_of_pstar-1.d0) ) )
+     paj32 = (pstar_old * exp(lna_bg_j(k_bg)))**1.5d0
+     sum6  = sum6  + w_bg * Nb_bg * (1.d0/5.d0) * log( 1.d0 + hjk )
+     sum6D = sum6D + w_bg * Nb_bg * (1.d0/5.d0) / ( 1.d0 + hjk ) * d_hjk_dpstar
+     sum7  = sum7  + w_bg * ( 2.d0/3.d0 * ( Z_bg_j(k_bg)**2 - Z0_bg_j(k_bg)**2 ) * log( paj32 + 1.d0 ) &
+                            - 2.d0/3.d0 * Nb_bg**2 * paj32 / ( paj32 + 1.d0 ) )
+     sum7D = sum7D + w_bg * ( 2.d0/3.d0 * ( Z_bg_j(k_bg)**2 - Z0_bg_j(k_bg)**2 ) / ( paj32 + 1.d0 ) * 3.d0/2.d0 * sqrt(pstar_old) * exp(lna_bg_j(k_bg))**1.5d0 &
+                            - 2.d0/3.d0 * Nb_bg**2 * 3.d0/2.d0 / pstar_old * paj32 / ( paj32 + 1.d0 )**2 )
+   end do
 
     !nus = (1.d0/Clogc) * ( Clogee + sum1 * ( log (pstar_old* sqrt(gamma_of_pstar-1.d0)) - beta_of_pstar**2.d0 ) + sum2 )
     !nud = (1.d0/Clogc) * ( Clogee + Clogei*Z_eff_temp + sum3 *log(pstar_old) + sum4 )
@@ -2008,6 +2041,7 @@ Ec_tot = Ec_tot * sqrt(MU_zero * central_density *1.d20 * central_mass * atomic_
 Ec_eff = Ec_eff * sqrt(MU_zero * central_density *1.d20 * central_mass * atomic_mass_unit) ! Putting back to JOREK units
 #if (defined WITH_Neutrals) || (defined WITH_Impurities)
   ne_SI = ne_SI / 1.d20 / central_density ! Put ne_SI back to JOREK units to have consistent fact_ne factor with other models (see below)
+  if (.not. bg_imp_radiation) frad_bg = 0.   ! consistent with the switch in the solver
 #endif
 
           ! --- Factors for switching between JOREK normalized and SI units.
