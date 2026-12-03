@@ -1646,7 +1646,10 @@ do i=1,n_vertex_max
   BB2 = (F0*F0 + ps0_x * ps0_x + ps0_y * ps0_y )/BigR**2 
  
   S_avalanche = 0.d0
-  
+  S_tritium           = 0.d0   ! only set inside compute_re_sources; must be defined where it is skipped
+  S_compton           = 0.d0
+  S_reseed_artificial = 0.d0   ! never assigned elsewhere
+
   if ( with_refluid .and. (psi_norm .lt. psinorm_aval_threshold) ) then
      call compute_re_sources()
   endif
