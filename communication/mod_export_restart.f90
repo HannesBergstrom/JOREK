@@ -307,6 +307,7 @@ subroutine export_hdf5_restart(node_list,element_list,filename,aux_node_list)
   use hdf5_io_module
   use tr_module
   use mod_parameters
+  use mod_prescribed_T, only: prescribed_T
 #endif
  
   implicit none
@@ -590,6 +591,9 @@ subroutine export_hdf5_restart(node_list,element_list,filename,aux_node_list)
   ! -> Save parameters
   call HDF5_integer_saving(file_id,jorek_model,'jorek_model'//char(0))
   call HDF5_integer_saving(file_id,n_var,'n_var'//char(0))
+  ! -> Which variables are evolved (informative; allows converting restart files between variable sets)
+  call HDF5_integer_saving(file_id,merge(1,0,with_rho),'with_rho'//char(0))
+  call HDF5_integer_saving(file_id,merge(0,1,prescribed_T),'with_T'//char(0))
   call HDF5_integer_saving(file_id,n_dim,'n_dim'//char(0))
   call HDF5_integer_saving(file_id,n_order,'n_order'//char(0))
   call HDF5_integer_saving(file_id,n_tor,'n_tor'//char(0))

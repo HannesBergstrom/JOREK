@@ -12,6 +12,8 @@ module mod_poloidal_currents
   use phys_module
   use mod_interp
   use convert_character
+  use equil_info,       only: ES
+  use mod_prescribed_T, only: prescribed_T, prescribed_T_eval
   
   implicit none
   
@@ -57,6 +59,7 @@ module mod_poloidal_currents
     real*8     :: R,R_s,R_t,R_st,R_ss,R_tt,Z,Z_s,Z_t,Z_st,Z_ss,Z_tt
     real*8     :: xjac, psi_x, psi_y, T0_x, T0_y, RHO_x, RHO_y
     real*8     :: BR, BZ, P0_R, P0_Z, zj_sum, rho_sum, T0_sum, grad_psi
+    real*8     :: Tpre_d(3)
     integer    :: i_tor
    
     call interp_RZ(node_list,element_list,i_elm,s,t,R,R_s,R_t,R_st,R_ss,R_tt,Z,Z_s,Z_t,Z_st,Z_ss,Z_tt)
@@ -89,6 +92,12 @@ module mod_poloidal_currents
           T0    = Ti0   + Te0
           T0_s  = Ti0_s + Te0_s
           T0_t  = Ti0_t + Te0_t
+        else if (prescribed_T) then ! T(psi_n) from the n=0 flux; no n/=0 components
+          T0 = 0.d0;  T0_s = 0.d0; T0_t = 0.d0
+          if (i_tor == 1) call prescribed_T_eval(ES%xpoint, ES%xcase, ES%Z_xpoint, ES%psi_axis, ES%psi_bnd, &
+                                                 Psi, Ps_s, Ps_t, 0.d0, 0.d0, 0.d0,                          &
+                                                 Z,   Z_s,  Z_t,  0.d0, 0.d0, 0.d0,                          &
+                                                 T0,  T0_s, T0_t, Tpre_d(1), Tpre_d(2), Tpre_d(3))
         else
           call interp(node_list,element_list,i_elm,var_T,i_tor,s,t,T0,T0_s,T0_t,T0_st,T0_ss,T0_tt)
         endif 
@@ -161,6 +170,7 @@ module mod_poloidal_currents
     real*8                :: rho_s(n_gauss, n_plane), T0_s(n_gauss, n_plane) 
     real*8                :: P0_s(n_gauss, n_plane)
     real*8                :: I_halo_mp(n_plane), phi(n_plane)
+    real*8                :: psi00(n_gauss), psi00_s(n_gauss), Tpre, Tpre_s, Tpre_d(4)
     real*8                :: k_size, I_net
     real*8                :: R(n_gauss), Z(n_gauss), R_s(n_gauss), Z_s(n_gauss)    
     type(type_node)       :: node_k
@@ -193,6 +203,7 @@ module mod_poloidal_currents
       R     = 0.d0;      Z = 0.d0;   R_s = 0.d0;   Z_s = 0.d0      
       zj    = 0.d0;  psi_s = 0.d0;   rho = 0.d0;    T0 = 0.d0
       rho_s = 0.d0;   T0_s = 0.d0;  P0_s = 0.d0
+      psi00 = 0.d0; psi00_s = 0.d0
    
       do k_vertex = 1, 2
         do k_dof = 1, 2
@@ -205,6 +216,8 @@ module mod_poloidal_currents
           Z  (:)   = Z  (:)  + node_k%x(1,k_dir,2) * k_size * H1  (k_vertex,k_dof,:)
           R_s(:)   = R_s(:)  + node_k%x(1,k_dir,1) * k_size * H1_s(k_vertex,k_dof,:)
           Z_s(:)   = Z_s(:)  + node_k%x(1,k_dir,2) * k_size * H1_s(k_vertex,k_dof,:)
+          psi00  (:) = psi00  (:) + node_k%values(1,k_dir,var_psi) * k_size * H1  (k_vertex,k_dof,:)
+          psi00_s(:) = psi00_s(:) + node_k%values(1,k_dir,var_psi) * k_size * H1_s(k_vertex,k_dof,:)
         
           do mp=1,n_plane
             do in=1,n_tor
@@ -223,7 +236,7 @@ module mod_poloidal_currents
                   T0   (:,mp) = T0   (:,mp)  + node_k%values(in,k_dir,var_Te) * k_size*  H1(k_vertex,k_dof,:) * HZ(in,mp)
                   T0_s (:,mp) = T0_s (:,mp)  + node_k%values(in,k_dir,var_Ti) * k_size*H1_s(k_vertex,k_dof,:) * HZ(in,mp)
                   T0_s (:,mp) = T0_s (:,mp)  + node_k%values(in,k_dir,var_Te) * k_size*H1_s(k_vertex,k_dof,:) * HZ(in,mp)
-                else
+                else if (.not. prescribed_T) then ! (prescribed T is set below)
                   T0   (:,mp) = T0   (:,mp)  + node_k%values(in,k_dir,var_T) * k_size*  H1(k_vertex,k_dof,:) * HZ(in,mp)
                   T0_s (:,mp) = T0_s (:,mp)  + node_k%values(in,k_dir,var_T) * k_size*H1_s(k_vertex,k_dof,:) * HZ(in,mp)
                 endif
@@ -235,6 +248,18 @@ module mod_poloidal_currents
         
         end do
       end do
+
+      ! --- Prescribed temperature T(psi_n) from the n=0 flux (axisymmetric)
+      if ( prescribed_T .and. (jorek_model > 190) ) then
+        do ms = 1, n_gauss
+          call prescribed_T_eval(ES%xpoint, ES%xcase, ES%Z_xpoint, ES%psi_axis, ES%psi_bnd,                 &
+                                 psi00(ms), psi00_s(ms), 0.d0, 0.d0, 0.d0, 0.d0,                          &
+                                 Z(ms),     Z_s(ms),     0.d0, 0.d0, 0.d0, 0.d0,                          &
+                                 Tpre, Tpre_s, Tpre_d(1), Tpre_d(2), Tpre_d(3), Tpre_d(4))
+          T0  (ms,:) = Tpre
+          T0_s(ms,:) = Tpre_s
+        end do
+      end if
 
       do mp=1, n_plane
         P0_s(:,mp)     = T0(:,mp) * rho_s(:,mp) + T0_s(:,mp) * rho(:,mp)
@@ -301,6 +326,7 @@ module mod_poloidal_currents
     real*8                :: zj(n_gauss), psi_s(n_gauss),rho(n_gauss), T0(n_gauss)
     real*8                :: rho_s(n_gauss), T0_s(n_gauss) 
     real*8                :: P0_s(n_gauss), J_normal(n_gauss)
+    real*8                :: psi00(n_gauss), psi00_s(n_gauss), Tpre_d(4)
     real*8                :: k_size, fact, R_c, Z_c, vec_inside(2), grad_t(2)
     real*8                :: G(4,n_degrees), sign_out
     real*8                :: R(n_gauss), Z(n_gauss), R_s(n_gauss), Z_s(n_gauss)    
@@ -333,6 +359,7 @@ module mod_poloidal_currents
       R     = 0.d0;      Z = 0.d0;   R_s = 0.d0;   Z_s = 0.d0      
       zj    = 0.d0;  psi_s = 0.d0;   rho = 0.d0;    T0 = 0.d0
       rho_s = 0.d0;   T0_s = 0.d0;  P0_s = 0.d0
+      psi00 = 0.d0; psi00_s = 0.d0
    
       do k_vertex = 1, 2
         do k_dof = 1, 2
@@ -345,6 +372,8 @@ module mod_poloidal_currents
           Z  (:)   = Z  (:)  + node_k%x(1,k_dir,2) * k_size * H1  (k_vertex,k_dof,:)
           R_s(:)   = R_s(:)  + node_k%x(1,k_dir,1) * k_size * H1_s(k_vertex,k_dof,:)
           Z_s(:)   = Z_s(:)  + node_k%x(1,k_dir,2) * k_size * H1_s(k_vertex,k_dof,:)
+          psi00  (:) = psi00  (:) + node_k%values(1,k_dir,var_psi) * k_size * H1  (k_vertex,k_dof,:)
+          psi00_s(:) = psi00_s(:) + node_k%values(1,k_dir,var_psi) * k_size * H1_s(k_vertex,k_dof,:)
         
           do in=1,n_tor
             psi_s(:) = psi_s(:) + node_k%values(in,k_dir,var_psi) * k_size*H1_s(k_vertex,k_dof,:) * HZ(in,i_plane)
@@ -363,7 +392,7 @@ module mod_poloidal_currents
                 T0   (:) = T0   (:) + node_k%values(in,k_dir,var_Te)  * k_size*  H1(k_vertex,k_dof,:) * HZ(in,i_plane)
                 T0_s (:) = T0_s (:) + node_k%values(in,k_dir,var_Ti)  * k_size*H1_s(k_vertex,k_dof,:) * HZ(in,i_plane)
                 T0_s (:) = T0_s (:) + node_k%values(in,k_dir,var_Te)  * k_size*H1_s(k_vertex,k_dof,:) * HZ(in,i_plane)
-              else
+              else if (.not. prescribed_T) then ! (prescribed T is set below)
                 T0   (:) = T0   (:) + node_k%values(in,k_dir,var_T)   * k_size*  H1(k_vertex,k_dof,:) * HZ(in,i_plane)
                 T0_s (:) = T0_s (:) + node_k%values(in,k_dir,var_T)   * k_size*H1_s(k_vertex,k_dof,:) * HZ(in,i_plane)
               endif
@@ -393,6 +422,16 @@ module mod_poloidal_currents
       grad_t     = (/ -Z_s(2) , R_s(2) /)     ! gradient of the coordinate t (normal to the boundary here)
       sign_out   = -1.d0 * sign( 1.d0, ( vec_inside(1)*grad_t(1) + vec_inside(2)*grad_t(2) ) )  
       !--------------------------------------------------------------------------------
+
+      ! --- Prescribed temperature T(psi_n) from the n=0 flux (axisymmetric)
+      if ( prescribed_T .and. (jorek_model > 180) ) then
+        do ms = 1, n_gauss
+          call prescribed_T_eval(ES%xpoint, ES%xcase, ES%Z_xpoint, ES%psi_axis, ES%psi_bnd,                 &
+                                 psi00(ms), psi00_s(ms), 0.d0, 0.d0, 0.d0, 0.d0,                          &
+                                 Z(ms),     Z_s(ms),     0.d0, 0.d0, 0.d0, 0.d0,                          &
+                                 T0(ms), T0_s(ms), Tpre_d(1), Tpre_d(2), Tpre_d(3), Tpre_d(4))
+        end do
+      end if
 
       P0_s(:)     = T0(:) * rho_s(:) + T0_s(:) * rho(:)
       J_normal(:) = (zj(:) * psi_s(:) + R(:)**2.d0 * P0_s(:)) &

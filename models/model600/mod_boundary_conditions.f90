@@ -44,6 +44,7 @@ use mod_basisfunctions
 use mod_interp
 use mod_integer_types
 use mod_node_indices
+use mod_prescribed_T, only: prescribed_T_eval
 
 implicit none
 
@@ -71,6 +72,7 @@ type(type_SP_MATRIX)                              :: a_mat
 ! Internal parameters
 real*8  :: zbig, zbig_backup,  T0, Ti0, Te0, Vpar0, bigR
 real*8  :: R_s, R_t, Z, Z_s, Z_t, R_tt, Z_tt, ps0, ps0_s, ps0_t, ps0_tt, ps0_x, ps0_y, direction, xjac
+real*8  :: Tpre_d1, Tpre_d2, Tpre_d3
 real*8  :: ps0_b, T0_b, Ti0_b, Te0_b, u0_b, Vpar0_b, Vpar0_bb, T0_bb, Ti0_bb, Te0_bb, u0_bb, R_b, Z_b, R_bb, Z_bb, ps0_bb, grad_b(2)
 real*8  :: Btot, grad_psi, u0_s, u0_t, u0_x, u0_y
 real*8  :: element_size_s, element_size_t, element_size_0, element_size_3
@@ -503,8 +505,17 @@ do i=1, n_local_elms !=== do elements
             T0   = Ti0 + Te0
             T0_b = Ti0_b + Te0_b
           else
-            T0        = max(node_list%node(inode)%values(1,1,var_T), T_min)
-            T0_b      = node_list%node(inode)%values(1,iv_dir,var_T)    * element_size_0
+            if ( with_T ) then
+              T0        = max(node_list%node(inode)%values(1,1,var_T), T_min)
+              T0_b      = node_list%node(inode)%values(1,iv_dir,var_T)    * element_size_0
+            else
+              ! --- Prescribed T(psi_n) from the n=0 flux; T0_bb (derivative along the boundary) as well
+              call prescribed_T_eval(xpoint2, xcase2, Z_xpoint, psi_axis, psi_bnd,           &
+                                     ps0, ps0_b, ps0_b, ps0_bb, ps0_bb, ps0_bb,              &
+                                     Z,   Z_b,   Z_b,   Z_bb,   Z_bb,   Z_bb,                &
+                                     T0,  T0_b,  Tpre_d1, T0_bb, Tpre_d2, Tpre_d3)
+              T0        = max(T0, T_min)
+            end if
 
             Ti0   = T0   / 2.d0
             Ti0_b = T0_b / 2.d0
@@ -523,7 +534,7 @@ do i=1, n_local_elms !=== do elements
               Te0_bb    = node_list%node(inode)%values(1,iv_dir+3,var_Te)   * element_size_3 
               T0_bb     = Ti0_bb + Te0_bb
             else
-              T0_bb     = node_list%node(inode)%values(1,iv_dir+3,var_T)    * element_size_3 
+              if ( with_T ) T0_bb = node_list%node(inode)%values(1,iv_dir+3,var_T)    * element_size_3 
               Ti0_bb = T0_bb / 2.d0
               Te0_bb = T0_bb / 2.d0
             endif

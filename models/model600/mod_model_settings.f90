@@ -4,6 +4,7 @@ module mod_model_settings
 implicit none
 
 logical, parameter :: with_rho        = .true.
+logical, parameter :: with_T          = .true.  !< .false.: T is not evolved but prescribed as T(psi_n) (single-temperature only)
 logical, parameter :: with_vpar       = .true.
 logical, parameter :: with_TiTe       = .false.
 logical, parameter :: with_neutrals   = .false. 
@@ -17,7 +18,7 @@ logical, parameter :: with_refluid    = .false.
 
 
 ! The following line is needed by ./util/config.sh:
-! #SETTINGS# with_vpar with_TiTe with_rho with_neutrals with_impurities with_refluid
+! #SETTINGS# with_vpar with_TiTe with_rho with_T with_neutrals with_impurities with_refluid
 
 integer, parameter :: jorek_model     = 600
 
@@ -40,7 +41,11 @@ logical, parameter :: with_ext(n_mod_ext) = &
   (/ with_TiTe, with_vpar, with_rho, with_neutrals, with_impurities, with_refluid /)
 
 ! --- number of variables (for base model, extension, and in total)
-integer, parameter :: n_var_base        = 5         !< number of variables in base model
+! --- The 5th base variable is the temperature slot: T (single temperature) or Ti (with_TiTe).
+!     With with_T=.false. (and with_TiTe=.false.) the slot is removed and T is prescribed as a
+!     function of the n=0 normalized poloidal flux, see models/mod_prescribed_T.f90.
+integer, parameter :: n_var_Tslot       = sum(merge( (/1/), (/0/), with_T .or. with_TiTe ))
+integer, parameter :: n_var_base        = 4 + n_var_Tslot !< number of variables in base model
 integer, parameter :: n_var_TiTe        = sum(merge( (/1/), (/0/), with_TiTe      ))
 integer, parameter :: n_var_vpar        = sum(merge( (/1/), (/0/), with_vpar      ))
 integer, parameter :: n_var_rho         = sum(merge( (/1/), (/0/), with_rho       ))
@@ -57,7 +62,7 @@ integer, parameter :: var_u    = 2
 integer, parameter :: var_zj   = 3
 integer, parameter :: var_w    = 4
 integer, parameter :: var_rho  = sum(merge( (/5/), (/0/), with_rho ))
-integer, parameter :: var_T    = sum(merge( (/0/), (/n_var_base+n_var_rho/), with_TiTe ))
+integer, parameter :: var_T    = sum(merge( (/n_var_base+n_var_rho/), (/0/), with_T .and. (.not. with_TiTe) ))
 ! --- variable indices for the model extensions
 integer, parameter :: var_Ti       = sum(merge((/n_var_base+n_var_rho             /), (/0/), with_TiTe      ))
 integer, parameter :: var_Te       = sum(merge((/n_var_base+n_var_rho+n_var_vpar+1/), (/0/), with_TiTe      ))

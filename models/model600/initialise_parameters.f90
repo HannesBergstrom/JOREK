@@ -392,6 +392,12 @@ if ( my_id == 0 ) then
     end if
   end do
 
+  if ( (.not. with_T) .and. with_TiTe ) then
+    write(*,*) "ERROR: with_T=.false. (prescribed temperature) is only implemented for the single-temperature"
+    write(*,*) "       model. Set with_TiTe=.false. or with_T=.true. EXITING!"
+    stop
+  end if
+
   if (using_spi) call init_spi_all()
   ! ---- This is an ad hoc way to stop duplication of neutral source and ionized main species source, should find a permanenty solution later
 

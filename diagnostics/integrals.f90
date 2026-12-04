@@ -18,6 +18,7 @@ use corr_neg
   use mod_impurity, only: radiation_function, radiation_function_linear
 #endif
 use mod_sources
+use mod_prescribed_T, only: prescribed_T, prescribed_T_eval
 
 
 implicit none
@@ -60,6 +61,7 @@ real*8     :: eq_g(0:n_var,n_gauss,n_gauss), eq_s(0:n_var,n_gauss,n_gauss), eq_t
 integer    :: i, j, k, in, ms, mt, iv, inode, ife, n_elements
 real*8     :: xjac, BigR, wst, P_int, C_intern, ZJ_0, PS_0, Volume, Area
 real*8     :: rho_00, T_00, Ti_00, Te_00, current_in, current_out, rhon_00 
+real*8     :: Tpre_d(5)
 real*8     :: C_hel, P_hel, D_int, D_ext, P_ext, C_ext
 real*8     :: part_src, heat_src, heat_src_i, heat_src_e
 
@@ -197,6 +199,11 @@ do ife =1, element_list%n_elements
         Ti_00 = eq_g(var_Ti,ms,mt)
         Te_00 = eq_g(var_Te,ms,mt)
         T_00  = Ti_00 + Te_00
+      else if (prescribed_T) then ! T(psi_n) from the n=0 flux, normalized as in the sources (psi_limit)
+        call prescribed_T_eval(xpoint, xcase, Z_xpoint, psi_axis, psi_limit,                       &
+                               eq_g(var_psi,ms,mt), 0.d0, 0.d0, 0.d0, 0.d0, 0.d0,                  &
+                               y_g(ms,mt),          0.d0, 0.d0, 0.d0, 0.d0, 0.d0,                  &
+                               T_00, Tpre_d(1), Tpre_d(2), Tpre_d(3), Tpre_d(4), Tpre_d(5))
       else
         T_00  = eq_g(var_T,ms,mt)
       endif

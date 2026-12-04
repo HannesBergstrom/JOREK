@@ -32,6 +32,7 @@ use mod_impurity, only: radiation_function, radiation_function_linear, bg_imp_bo
 use mod_sources
 use mod_model_settings
 use mod_plasma_functions
+use mod_prescribed_T, only: prescribed_T_eval
 
 implicit none
 
@@ -239,6 +240,9 @@ real*8, dimension(DIM1, DIM2, DIM2) :: ELM_pnn
 
 real*8, dimension(n_gauss,n_gauss)    :: x_g, x_s, x_t, x_ss, x_st, x_tt
 real*8, dimension(n_gauss,n_gauss)    :: y_g, y_s, y_t, y_ss, y_st, y_tt
+! --- n=0 poloidal flux and prescribed temperature T(psi_n) on Gauss points (only for with_T=.false.)
+real*8, dimension(n_gauss,n_gauss)    :: psi00_g, psi00_s, psi00_t, psi00_ss, psi00_st, psi00_tt
+real*8, dimension(n_gauss,n_gauss)    :: Tpre_g,  Tpre_s,  Tpre_t,  Tpre_ss,  Tpre_st,  Tpre_tt
 
 real*8, dimension(n_plane,n_var,n_gauss,n_gauss) :: eq_g, eq_s, eq_t, eq_p, eq_ss, eq_st, eq_tt
 real*8, dimension(n_plane,n_var,n_gauss,n_gauss) :: eq_spp, eq_tpp
@@ -429,6 +433,8 @@ eq_zne          = 0.d0
 eq_zTi          = 0.d0         
 eq_zTe          = 0.d0
 eq_zT           = 0.d0
+psi00_g = 0.d0; psi00_s = 0.d0; psi00_t = 0.d0; psi00_ss = 0.d0; psi00_st = 0.d0; psi00_tt = 0.d0
+Tpre_g  = 0.d0; Tpre_s  = 0.d0; Tpre_t  = 0.d0; Tpre_ss  = 0.d0; Tpre_st  = 0.d0; Tpre_tt  = 0.d0
 
 aux_rho0  = 0.d0; aux_E0    = 0.d0; aux_mom_par0 = 0.d0
 aux_E0_Ti = 0.d0; aux_E0_Te = 0.d0;
@@ -506,6 +512,16 @@ do i=1,n_vertex_max
 
         enddo ! k=1,n_var
 
+        ! --- n=0 component of psi, needed for the prescribed temperature T(psi_n)
+        if ( .not. with_T ) then
+          psi00_g (ms,mt) = psi00_g (ms,mt) + nodes(i)%values(1,j,var_psi) * element%size(i,j) * H   (i,j,ms,mt)
+          psi00_s (ms,mt) = psi00_s (ms,mt) + nodes(i)%values(1,j,var_psi) * element%size(i,j) * H_s (i,j,ms,mt)
+          psi00_t (ms,mt) = psi00_t (ms,mt) + nodes(i)%values(1,j,var_psi) * element%size(i,j) * H_t (i,j,ms,mt)
+          psi00_ss(ms,mt) = psi00_ss(ms,mt) + nodes(i)%values(1,j,var_psi) * element%size(i,j) * H_ss(i,j,ms,mt)
+          psi00_st(ms,mt) = psi00_st(ms,mt) + nodes(i)%values(1,j,var_psi) * element%size(i,j) * H_st(i,j,ms,mt)
+          psi00_tt(ms,mt) = psi00_tt(ms,mt) + nodes(i)%values(1,j,var_psi) * element%size(i,j) * H_tt(i,j,ms,mt)
+        end if
+
         !> kinetics extension
         if ( present(aux_nodes)) then
           do k=1,n_aux_var
@@ -573,6 +589,14 @@ do ms=1, n_gauss
     else
       call temperature(xpoint2, xcase2, y_g(ms,mt), Z_xpoint, eq_g(1,var_psi,ms,mt),psi_axis,psi_bnd,eq_zT(ms,mt), &
                        dT_dpsi(ms,mt),dT_dz,dT_dpsi2,dT_dz2,dT_dpsi_dz,dT_dpsi3,dT_dpsi_dz2, dT_dpsi2_dz)
+
+      ! --- Prescribed temperature T(psi_n) with psi_n from the n=0 flux (explicit in time)
+      if ( .not. with_T ) then
+        call prescribed_T_eval(xpoint2, xcase2, Z_xpoint, psi_axis, psi_bnd,                                         &
+               psi00_g(ms,mt), psi00_s(ms,mt), psi00_t(ms,mt), psi00_ss(ms,mt), psi00_st(ms,mt), psi00_tt(ms,mt),   &
+               y_g(ms,mt),     y_s(ms,mt),     y_t(ms,mt),     y_ss(ms,mt),     y_st(ms,mt),     y_tt(ms,mt),       &
+               Tpre_g(ms,mt),  Tpre_s(ms,mt),  Tpre_t(ms,mt),  Tpre_ss(ms,mt),  Tpre_st(ms,mt),  Tpre_tt(ms,mt))
+      end if
     end if
 
     if ( NEO ) then 
@@ -753,15 +777,29 @@ do i=1,n_vertex_max
             Tie_min_neg = 0.5*T_min_neg
           else ! (with_TiTe = .f.), i.e. with single temperature *****************************************
 
-            T0    = eq_g(mp,var_T,ms,mt)
-            T0_x  = (   y_t(ms,mt) * eq_s(mp,var_T,ms,mt) - y_s(ms,mt) * eq_t(mp,var_T,ms,mt) ) / xjac
-            T0_y  = ( - x_t(ms,mt) * eq_s(mp,var_T,ms,mt) + x_s(ms,mt) * eq_t(mp,var_T,ms,mt) ) / xjac
-            T0_p  = eq_p(mp,var_T,ms,mt)
-            T0_s  = eq_s(mp,var_T,ms,mt)
-            T0_t  = eq_t(mp,var_T,ms,mt)
-            T0_ss = eq_ss(mp,var_T,ms,mt)
-            T0_tt = eq_tt(mp,var_T,ms,mt)
-            T0_st = eq_st(mp,var_T,ms,mt)
+            if ( with_T ) then
+              T0    = eq_g(mp,var_T,ms,mt)
+              T0_x  = (   y_t(ms,mt) * eq_s(mp,var_T,ms,mt) - y_s(ms,mt) * eq_t(mp,var_T,ms,mt) ) / xjac
+              T0_y  = ( - x_t(ms,mt) * eq_s(mp,var_T,ms,mt) + x_s(ms,mt) * eq_t(mp,var_T,ms,mt) ) / xjac
+              T0_p  = eq_p(mp,var_T,ms,mt)
+              T0_s  = eq_s(mp,var_T,ms,mt)
+              T0_t  = eq_t(mp,var_T,ms,mt)
+              T0_ss = eq_ss(mp,var_T,ms,mt)
+              T0_tt = eq_tt(mp,var_T,ms,mt)
+              T0_st = eq_st(mp,var_T,ms,mt)
+            else
+              ! --- Prescribed T(psi_n): axisymmetric, no unknown. All equation terms for var_T and all
+              !     matrix columns var_T are written to index 0 of rhs_ij/amat and discarded.
+              T0    = Tpre_g(ms,mt)
+              T0_s  = Tpre_s(ms,mt)
+              T0_t  = Tpre_t(ms,mt)
+              T0_x  = (   y_t(ms,mt) * T0_s - y_s(ms,mt) * T0_t ) / xjac
+              T0_y  = ( - x_t(ms,mt) * T0_s + x_s(ms,mt) * T0_t ) / xjac
+              T0_p  = 0.d0
+              T0_ss = Tpre_ss(ms,mt)
+              T0_tt = Tpre_tt(ms,mt)
+              T0_st = Tpre_st(ms,mt)
+            end if
            
             T0_corr       = corr_neg_temp(T0)       ! For use in eta(T), visco(T), ...
             dT0_corr_dT   = dcorr_neg_temp_dT(T0)   ! Improve the correction

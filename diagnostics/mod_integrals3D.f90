@@ -35,6 +35,7 @@ module mod_integrals3D
   use mod_atomic_coeff_deuterium, only: rec_rate_to_kinetic, atomic_coeff_deuterium
   use mod_sources
   use mod_edge_elements, only : elm_coords
+  use mod_prescribed_T, only : prescribed_T, prescribed_T_eval
 
   implicit none
   
@@ -96,6 +97,10 @@ real*8  :: s_norm_1D(n_plane, n_gauss), stel_current_source_1D(n_plane,n_gauss)
 real*8  :: current_source, particle_source, heat_source, heat_source_i, heat_source_e, rotation_source
 real*8  :: xt, t_norm, rho_norm, t_norm2
 real*8  :: eq_zne(n_gauss,n_gauss), eq_zTe(n_gauss,n_gauss)
+! --- prescribed temperature T(psi_n) (with_T=.false. in model600)
+real*8  :: psi00_g(n_gauss,n_gauss), psi00_s(n_gauss,n_gauss), psi00_t(n_gauss,n_gauss)
+real*8  :: Tpre_g(n_gauss,n_gauss), Tpre_s(n_gauss,n_gauss), Tpre_t(n_gauss,n_gauss)
+real*8  :: Tpre_d1, Tpre_d2, Tpre_d3, T0_s_loc, T0_t_loc, T0_p_loc, Tbnd_s, Tbnd_t
 real*8  :: dn_dpsi,dn_dz,dn_dpsi2,dn_dz2,dn_dpsi_dz,dn_dpsi3,dn_dpsi_dz2, dn_dpsi2_dz
 real*8  :: dT_dpsi,dT_dz,dT_dpsi2,dT_dz2,dT_dpsi_dz,dT_dpsi3,dT_dpsi_dz2, dT_dpsi2_dz
 
@@ -631,6 +636,8 @@ Tie_min_neg = 0.5*T_min_neg
 !$omp           Arad_bg, Brad_bg, Crad_bg,                                                                    &
 !$omp           coef_prad_si,                                                                                 &
 #endif
+!$omp           psi00_g, psi00_s, psi00_t, Tpre_g, Tpre_s, Tpre_t, Tpre_d1, Tpre_d2, Tpre_d3,                &
+!$omp           T0_s_loc, T0_t_loc, T0_p_loc,                                                                 &
 !$omp           omp_nthreads,omp_tid)                                                                         &
 !$omp   firstprivate(nodes, aux_nodes) !< so that these nodes are unallocated at the start of the omp region and can be explicitly allocated/deallocated 
 
@@ -686,6 +693,7 @@ aux_q0    = 0.d0; aux_jx0   = 0.d0; aux_jy0   = 0.d0; aux_jz0   = 0.d0; aux_jz0_
   x_g(:,:,:)    = 0.d0; x_s(:,:,:)    = 0.d0; x_t(:,:,:)    = 0.d0; x_p(:,:,:)    = 0.d0; x_ss(:,:,:)    = 0.d0; x_tt(:,:,:)    = 0.d0; x_st(:,:,:)    = 0.d0;
   y_g(:,:,:)    = 0.d0; y_s(:,:,:)    = 0.d0; y_t(:,:,:)    = 0.d0; y_p(:,:,:)    = 0.d0; y_ss(:,:,:)    = 0.d0; y_tt(:,:,:)    = 0.d0; y_st(:,:,:)    = 0.d0;
   psi_axisym(:,:) = 0.d0; s_norm(:,:) = 0.d0; stel_current_source(:,:,:) = 0.d0
+  psi00_g(:,:) = 0.d0; psi00_s(:,:) = 0.d0; psi00_t(:,:) = 0.d0
 
   do i=1,n_vertex_max
     do j=1,n_degrees
@@ -762,6 +770,13 @@ aux_q0    = 0.d0; aux_jx0   = 0.d0; aux_jy0   = 0.d0; aux_jz0   = 0.d0; aux_jz0_
               enddo !n_tor
             enddo !n_var
 
+            ! --- n=0 psi for the prescribed temperature T(psi_n)
+            if ( prescribed_T .and. (mp == 1) ) then
+              psi00_g(ms,mt) = psi00_g(ms,mt) + nodes(i)%values(1,j,var_psi) * element%size(i,j) * H  (i,j,ms,mt)
+              psi00_s(ms,mt) = psi00_s(ms,mt) + nodes(i)%values(1,j,var_psi) * element%size(i,j) * H_s(i,j,ms,mt)
+              psi00_t(ms,mt) = psi00_t(ms,mt) + nodes(i)%values(1,j,var_psi) * element%size(i,j) * H_t(i,j,ms,mt)
+            end if
+
             if (present(aux_node_list)) then
               do k=1,n_aux_var
                 do in=1,n_tor
@@ -800,6 +815,12 @@ aux_q0    = 0.d0; aux_jx0   = 0.d0; aux_jy0   = 0.d0; aux_jz0   = 0.d0; aux_jz0_
       call temperature(xpoint, xcase, y_g(mp,ms,mt), Z_xpoint, eq_g(1,1,ms,mt),psi_axis,psi_bnd,eq_zTe(ms,mt),   &
                        dT_dpsi,dT_dz,dT_dpsi2,dT_dz2,dT_dpsi_dz,dT_dpsi3,dT_dpsi_dz2, dT_dpsi2_dz)
       eq_zTe(ms,mt) = eq_zTe(ms,mt) / 2.d0	! electron temperature
+      if ( prescribed_T ) then
+        call prescribed_T_eval(xpoint, xcase, Z_xpoint, psi_axis, psi_bnd,                                  &
+               psi00_g(ms,mt), psi00_s(ms,mt), psi00_t(ms,mt), 0.d0, 0.d0, 0.d0,                         &
+               y_g(1,ms,mt),   y_s(1,ms,mt),   y_t(1,ms,mt),   0.d0, 0.d0, 0.d0,                         &
+               Tpre_g(ms,mt),  Tpre_s(ms,mt),  Tpre_t(ms,mt),  Tpre_d1, Tpre_d2, Tpre_d3)
+      end if
 #endif
     enddo
   enddo
@@ -850,9 +871,19 @@ aux_q0    = 0.d0; aux_jx0   = 0.d0; aux_jy0   = 0.d0; aux_jz0   = 0.d0; aux_jz0_
         T_or_Te_corr  = Te0_corr
         T_or_Te_0     = Te_0
 #else
-        T0       = eq_g(mp,var_T,ms,mt)
-        Ti0      = eq_g(mp,var_T,ms,mt) /2.d0
-        Te0      = eq_g(mp,var_T,ms,mt) /2.d0
+        if ( prescribed_T ) then
+          T0       = Tpre_g(ms,mt)
+          T0_s_loc = Tpre_s(ms,mt)
+          T0_t_loc = Tpre_t(ms,mt)
+          T0_p_loc = 0.d0
+        else
+          T0       = eq_g(mp,var_T,ms,mt)
+          T0_s_loc = eq_s(mp,var_T,ms,mt)
+          T0_t_loc = eq_t(mp,var_T,ms,mt)
+          T0_p_loc = eq_p(mp,var_T,ms,mt)
+        end if
+        Ti0      = T0 /2.d0
+        Te0      = T0 /2.d0
         T0_corr  = corr_neg_temp(T0)
         Te0_corr = T0_corr / 2.d0
         Ti0_corr = T0_corr / 2.d0
@@ -1430,11 +1461,11 @@ aux_q0    = 0.d0; aux_jx0   = 0.d0; aux_jy0   = 0.d0; aux_jz0   = 0.d0; aux_jz0_
         P_e_tot = P_tot / 2.
         P_i_tot = P_e_tot
 
-        p0_s   = (r0+alpha_imp*rimp0+dalpha_imp_dT*rimp0*T0)*eq_s(mp,var_T,ms,mt) &
+        p0_s   = (r0+alpha_imp*rimp0+dalpha_imp_dT*rimp0*T0)*T0_s_loc &
                  + T0 * (r0_s+alpha_imp*eq_s(mp,var_rhoimp,ms,mt))
-        p0_t   = (r0+alpha_imp*rimp0+dalpha_imp_dT*rimp0*T0)*eq_t(mp,var_T,ms,mt) &
+        p0_t   = (r0+alpha_imp*rimp0+dalpha_imp_dT*rimp0*T0)*T0_t_loc &
                  + T0 * (r0_t+alpha_imp*eq_t(mp,var_rhoimp,ms,mt))
-        p0_p   = (r0+alpha_imp*rimp0+dalpha_imp_dT*rimp0*T0)*eq_p(mp,var_T,ms,mt) &
+        p0_p   = (r0+alpha_imp*rimp0+dalpha_imp_dT*rimp0*T0)*T0_p_loc &
                  + T0 * (r0_p+alpha_imp*eq_p(mp,var_rhoimp,ms,mt))
 #endif /* WITH_TiTe */
 #else /* WITH_Impurities */
@@ -1456,9 +1487,9 @@ aux_q0    = 0.d0; aux_jx0   = 0.d0; aux_jy0   = 0.d0; aux_jz0   = 0.d0; aux_jz0_
         P_e_tot = P_tot / 2.
         P_i_tot = P_e_tot
 
-        p0_s   = r0*eq_s(mp,var_T,ms,mt) + T0 * r0_s 
-        p0_t   = r0*eq_t(mp,var_T,ms,mt) + T0 * r0_t 
-        p0_p   = r0*eq_p(mp,var_T,ms,mt) + T0 * r0_p 
+        p0_s   = r0*T0_s_loc + T0 * r0_s 
+        p0_t   = r0*T0_t_loc + T0 * r0_t 
+        p0_p   = r0*T0_p_loc + T0 * r0_p 
 #endif /* WITH_TiTe */
 #endif /* WITH_Impurities */
 
@@ -1988,12 +2019,18 @@ do m_bndelem = 1, bnd_elm_list%n_bnd_elements
         r0_corr  = 1.d0
       endif
       T0       = eq_g_1D(mp,var_T   ,ms) 
+      if ( prescribed_T ) then ! T(psi_n) from the n=0 flux at this boundary point
+        call interp(node_list,element_list,m_elm,var_psi,1,sg,tg,PS,PS_s,PS_t,PS_st,PS_ss,PS_tt)
+        call prescribed_T_eval(xpoint, xcase, Z_xpoint, psi_axis, psi_bnd,                       &
+                               PS, PS_s, PS_t, 0.d0, 0.d0, 0.d0, Z, Z_s, Z_t, 0.d0, 0.d0, 0.d0,  &
+                               T0, Tbnd_s, Tbnd_t, Tpre_d1, Tpre_d2, Tpre_d3)
+      end if
 #ifdef WITH_TiTe
       Ti0      = eq_g_1D(mp,var_Ti,ms)
       Te0      = eq_g_1D(mp,var_Te,ms)
 #else
-      Ti0      = eq_g_1D(mp,var_T,ms) /2.d0
-      Te0      = eq_g_1D(mp,var_T,ms) /2.d0
+      Ti0      = T0 /2.d0
+      Te0      = T0 /2.d0
       T0_corr  = corr_neg_temp(T0) 
 #endif
       Ti0_corr     =     corr_neg_temp(Ti0 * 2.d0) / 2.d0
@@ -2090,9 +2127,16 @@ do m_bndelem = 1, bnd_elm_list%n_bnd_elements
         T_s = Te_s + Ti_s
         T_t = Te_t + Ti_t
 #else
-        call interp(node_list,element_list,m_elm,var_T,in,sg,tg,TT,TT_s,TT_t,TT_st,TT_ss,TT_tt)
-        T_s = T_s + TT_s * HZ(in,mp)
-        T_t = T_t + TT_t * HZ(in,mp)
+        if ( prescribed_T ) then
+          if ( in == 1 ) then
+            T_s = Tbnd_s
+            T_t = Tbnd_t
+          end if
+        else
+          call interp(node_list,element_list,m_elm,var_T,in,sg,tg,TT,TT_s,TT_t,TT_st,TT_ss,TT_tt)
+          T_s = T_s + TT_s * HZ(in,mp)
+          T_t = T_t + TT_t * HZ(in,mp)
+        end if
         Te_s = T_s / 2.0
         Te_t = T_t / 2.0
         Ti_s = T_s / 2.0

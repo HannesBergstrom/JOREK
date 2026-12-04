@@ -206,6 +206,10 @@ ifeq (.true., $(shell ./util/config.sh -p with_rho))
   DEFINES  := $(DEFINES) -DWITH_Rho
 endif
 
+ifeq (.true., $(shell ./util/config.sh -p with_T))
+  DEFINES  := $(DEFINES) -DWITH_T
+endif
+
 ifeq (.true., $(shell ./util/config.sh -p with_impurities))
   DEFINES  := $(DEFINES) -DWITH_Impurities
 endif

@@ -26,6 +26,7 @@ module mod_expression
   use mod_impurity, only: radiation_function, radiation_function_linear, bg_imp_bound_states, n_bg_states_max
   use mod_atomic_coeff_deuterium, only : atomic_coeff_deuterium
   use mod_plasma_functions
+  use mod_prescribed_T, only: prescribed_T, prescribed_T_eval
 
   implicit none
   
@@ -637,6 +638,7 @@ module mod_expression
     real*8 :: p_prime_loc
     real*8 :: nmlR, nmlZ, theta_geo, VR, VZ, V_phi, Vpar_tot, VperpR, VperpZ
     real*8 :: hh, hh_s, hh_t, hh_ss, hh_tt, hh_st, hhz, hhz_p, hhz_pp, sz, vv(0:n_var), va(n_var), aux(20)
+    real*8 :: psi00, psi00_s, psi00_t, psi00_ss, psi00_tt, psi00_st ! n=0 psi for prescribed T(psi_n)
     real*8 :: delta_g(n_var), delta_s(n_var), delta_t(n_var)
     ! --- Fluxes
     real*8  ::  ZKpar_flux, ZKipar_flux, ZKepar_flux, ZKpar_flux_norm, ZKipar_flux_norm, ZKepar_flux_norm,   &
@@ -905,6 +907,7 @@ max_pstariter = 80
           A30_sp   = 0.d0; A30_tp   = 0.d0
 
           delta_g(:) = 0.d0; delta_s(:) = 0.d0; delta_t(:) = 0.d0
+          psi00 = 0.d0; psi00_s = 0.d0; psi00_t = 0.d0; psi00_ss = 0.d0; psi00_tt = 0.d0; psi00_st = 0.d0
           Fprofile = 0.d0;  Fprofile_s = 0.d0;  Fprofile_t = 0.d0
           aux = 0.d0
           
@@ -955,6 +958,14 @@ max_pstariter = 80
                 ps0_st   = ps0_st   + vv(var_psi) * sz * hh_st * hhz
                 ps0_p    = ps0_p    + vv(var_psi) * sz * hh    * hhz_p
                 ps0_pp   = ps0_pp   + vv(var_psi) * sz * hh    * hhz_pp
+                if ( prescribed_T .and. (i_tor == 1) ) then
+                  psi00    = psi00    + vv(var_psi) * sz * hh
+                  psi00_s  = psi00_s  + vv(var_psi) * sz * hh_s
+                  psi00_t  = psi00_t  + vv(var_psi) * sz * hh_t
+                  psi00_ss = psi00_ss + vv(var_psi) * sz * hh_ss
+                  psi00_tt = psi00_tt + vv(var_psi) * sz * hh_tt
+                  psi00_st = psi00_st + vv(var_psi) * sz * hh_st
+                end if
                 
                 ! --- Stream Function
                 u0       = u0       + vv(var_u) * sz * hh    * hhz
@@ -1127,6 +1138,21 @@ max_pstariter = 80
             r0_st    = 0.d0
             r0_p     = 0.d0
             r0_pp    = 0.d0
+          endif
+
+          ! --- Prescribed temperature T(psi_n) (model600 with with_T=.false.): evaluated from the n=0 flux
+          !     exactly as in the time stepping, so that it can be plotted/used like an evolved T.
+          if ( prescribed_T ) then
+            call prescribed_T_eval(eq%xpoint, eq%xcase, eq%Z_xpoint, eq%psi_axis, eq%psi_bnd,         &
+                                   psi00, psi00_s, psi00_t, psi00_ss, psi00_st, psi00_tt,             &
+                                   Z,     Z_s,     Z_t,     Z_ss,     Z_st,     Z_tt,                 &
+                                   T0,    T0_s,    T0_t,    T0_ss,    T0_st,    T0_tt)
+            T0_p  = 0.d0
+            T0_pp = 0.d0
+            Ti0 = 0.5d0*T0;    Ti0_s  = 0.5d0*T0_s;  Ti0_t  = 0.5d0*T0_t;  Ti0_p  = 0.d0
+            Ti0_ss = 0.5d0*T0_ss; Ti0_tt = 0.5d0*T0_tt; Ti0_st = 0.5d0*T0_st; Ti0_pp = 0.d0
+            Te0 = Ti0;    Te0_s  = Ti0_s;  Te0_t  = Ti0_t;  Te0_p  = Ti0_p
+            Te0_ss = Ti0_ss; Te0_tt = Ti0_tt; Te0_st = Ti0_st; Te0_pp = Ti0_pp
           endif
           
           ! --- Construct Cartesian Derivatives of Variables.

@@ -149,7 +149,7 @@ if ( (my_id .eq. 0) .and. (n_order .le. 3) ) then
                                       + dTe_dz2     * node_list%node(i)%x(1,2,2)              * node_list%node(i)%x(1,3,2)         &
                                       + dTe_dpsi_dz * node_list%node(i)%values(1,3,var_psi) * node_list%node(i)%x(1,2,2)         &
                                       + dTe_dpsi_dz * node_list%node(i)%values(1,2,var_psi) * node_list%node(i)%x(1,3,2)
-    else
+    else if ( with_T ) then  ! (with_T=.false.: T is prescribed as T(psi_n) and not stored in the nodes)
       node_list%node(i)%values(1,1,var_T) = zT
       node_list%node(i)%values(1,2,var_T) = dT_dpsi    * node_list%node(i)%values(1,2,var_psi) + dT_dz * node_list%node(i)%x(1,2,2)
       node_list%node(i)%values(1,3,var_T) = dT_dpsi    * node_list%node(i)%values(1,3,var_psi) + dT_dz * node_list%node(i)%x(1,3,2)
@@ -239,7 +239,7 @@ if ( (my_id .eq. 0) .and. (n_order .le. 3) ) then
     node_list%node(i)%values(1,3,var_rhoimp) = 0.d0
     node_list%node(i)%values(1,4,var_rhoimp) = 0.d0
     
-    node_list%node(i)%values(1,1,var_rho) = zn + node_list%node(i)%values(1,1,var_rhoimp)
+    if (with_rho) node_list%node(i)%values(1,1,var_rho) = zn + node_list%node(i)%values(1,1,var_rhoimp)
     !================Impurity masss density
     endif ! with impurities
 
@@ -295,7 +295,7 @@ if (n_order .ge. 5) then
                  var_psi,var_Ti,1, ES%psi_axis,ES%psi_bnd,xpoint2,xcase2,ES%Z_xpoint,freeboundary_equil,refinement,1)
     call Poisson(my_id,0,node_list,element_list,bnd_node_list,bnd_elm_list, &
                  var_psi,var_Te,1, ES%psi_axis,ES%psi_bnd,xpoint2,xcase2,ES%Z_xpoint,freeboundary_equil,refinement,1)
-  else
+  else if ( with_T ) then
     call Poisson(my_id,0,node_list,element_list,bnd_node_list,bnd_elm_list, &
                  var_psi,var_T,1, ES%psi_axis,ES%psi_bnd,xpoint2,xcase2,ES%Z_xpoint,freeboundary_equil,refinement,1)
   endif
