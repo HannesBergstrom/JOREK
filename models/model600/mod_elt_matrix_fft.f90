@@ -2206,7 +2206,7 @@ do i=1,n_vertex_max
                                  - (GAMMA - 1.) * E_ion_bg * D_prof * BigR * (                                 + v_p*(r0_p-rimp0_p) /BigR**2 )              * xjac * tstep * factor(var_Te,17)
                 !==============================End of ionization energy terms=================
               endif
-            else ! (with_TiTe = .f.), i.e. with single temperature ***************************************
+            else if (with_T) then ! (with_TiTe = .f.), single temperature; skipped for prescribed T (with_T=.f.) ****
   
               !###################################################################################################
               !#  Electron + Ion Energy Equation                                                                 #
@@ -4247,7 +4247,7 @@ do i=1,n_vertex_max
                           * (                            + F0 / BigR * v_p) * xjac * theta * tstep * tstep
                     endif
                     
-                  else ! (with_TiTe = .f.), i.e. with single temperature *********************************
+                  else if (with_T) then ! (with_TiTe = .f.), single temperature; skipped for prescribed T (with_T=.f.) ****
    
                     !###################################################################################################
                     !#  Electron + Ion Energy Equation                                                                 #
