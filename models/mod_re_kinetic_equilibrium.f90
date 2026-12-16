@@ -100,7 +100,9 @@ real*8             :: re_eq_I_RE        = 0.d0        !< prescribed RE current [
                                                       !< total-current constraint in full_q mode: when
                                                       !< nonzero it is held EXACTLY at every inner Picard
                                                       !< iteration by re_eq_rescale_current
-real*8             :: re_eq_xi_min      = 0.9d0       !< minimum |pitch|; abort below (trapped REs out of scope)
+real*8             :: re_eq_xi_min      = 0.9d0       !< pitch validity threshold (diagnostic only): classes with
+                                                      !< |xi| below it are kept, treated as passing, and the share
+                                                      !< of RE current they carry is reported with a warning
 ! --- continuous avalanche distribution (re_eq_dist_format = 'avalanche').
 !     Embreus et al., J. Plasma Phys. 84 (2018) 905840519, eq. (2.17):
 !       f_RE(p,xi) ~ A(p) exp[-gamma/gamma_0 - A(p)(1+xi)] / (p^2 (1-e^{-2A}))
