@@ -1,7 +1,7 @@
 !> Determines some integrals over the JOREK computational domain to determine the total current etc.
 subroutine integrals(node_list, element_list, R_axis, Z_axis, psi_axis, R_xpoint, Z_xpoint, psi_xpoint, psi_limit, &
   aminor, Bgeo, current, beta_p, beta_t, beta_n, density, density_in, density_out, pressure,       &
-  pressure_in, pressure_out, heat_src_in, heat_src_out, part_src_in, part_src_out)
+  pressure_in, pressure_out, heat_src_in, heat_src_out, part_src_in, part_src_out, recurrent)
 use constants
 use mod_parameters
 use data_structure
@@ -18,6 +18,7 @@ use corr_neg
   use mod_impurity, only: radiation_function, radiation_function_linear
 #endif
 use mod_sources
+use mod_prescribed_T, only: prescribed_T, prescribed_T_eval
 
 
 implicit none
@@ -48,6 +49,7 @@ real*8,                  intent(out)   :: heat_src_in
 real*8,                  intent(out)   :: heat_src_out
 real*8,                  intent(out)   :: part_src_in
 real*8,                  intent(out)   :: part_src_out
+real*8,                  intent(out)   :: recurrent
 
 ! --- Local variables
 type (type_element)      :: element
@@ -59,6 +61,7 @@ real*8     :: eq_g(0:n_var,n_gauss,n_gauss), eq_s(0:n_var,n_gauss,n_gauss), eq_t
 integer    :: i, j, k, in, ms, mt, iv, inode, ife, n_elements
 real*8     :: xjac, BigR, wst, P_int, C_intern, ZJ_0, PS_0, Volume, Area
 real*8     :: rho_00, T_00, Ti_00, Te_00, current_in, current_out, rhon_00 
+real*8     :: Tpre_d(5)
 real*8     :: C_hel, P_hel, D_int, D_ext, P_ext, C_ext
 real*8     :: part_src, heat_src, heat_src_i, heat_src_e
 
@@ -83,6 +86,15 @@ real*8     :: E_ion, Lrad, E_ion_bg
 integer*8  :: ion_i, ion_k, i_phi
 #endif
 
+real*8     :: BB2, dpsidx, dpsidy
+#ifdef WITH_Refluid
+real*8     :: recurrent_in, recurrent_out
+real*8     :: Cre_intern, Cre_ext, Cre_hel
+real*8     :: nre0, Vlight
+
+Vlight  = Vpar_re_sign * SPEED_OF_LIGHT * sqrt(MU_ZERO * central_mass * atomic_mass_unit * central_density*1.d20) * sqrt ( 1.d0 - 1.d0 / gamma_rel**2 )
+#endif
+
 write(*,*) '***************************************'
 write(*,*) '* Integrals                           *'
 write(*,*) '***************************************'
@@ -105,6 +117,12 @@ heat_src_in  = 0.d0
 heat_src_out = 0.d0
 part_src_in  = 0.d0
 part_src_out = 0.d0
+
+#ifdef WITH_Refluid
+Cre_intern = 0.d0
+Cre_ext    = 0.d0
+Cre_hel    = 0.d0
+#endif
 
 Bgeo = F0 / R_geo
 
@@ -181,15 +199,28 @@ do ife =1, element_list%n_elements
         Ti_00 = eq_g(var_Ti,ms,mt)
         Te_00 = eq_g(var_Te,ms,mt)
         T_00  = Ti_00 + Te_00
+      else if (prescribed_T) then ! T(psi_n) from the n=0 flux, normalized as in the sources (psi_limit)
+        call prescribed_T_eval(xpoint, xcase, Z_xpoint, psi_axis, psi_limit,                       &
+                               eq_g(var_psi,ms,mt), 0.d0, 0.d0, 0.d0, 0.d0, 0.d0,                  &
+                               y_g(ms,mt),          0.d0, 0.d0, 0.d0, 0.d0, 0.d0,                  &
+                               T_00, Tpre_d(1), Tpre_d(2), Tpre_d(3), Tpre_d(4), Tpre_d(5))
       else
         T_00  = eq_g(var_T,ms,mt)
       endif
       ZJ_0  = eq_g(var_zj,ms,mt)
       PS_0  = eq_g(var_psi,ms,mt) 
+
+      dpsidx = (   y_t(ms,mt) * eq_s(1,ms,mt) - y_s(ms,mt) * eq_t(1,ms,mt) ) / xjac
+      dpsidy = ( - x_t(ms,mt) * eq_s(1,ms,mt) + x_s(ms,mt) * eq_t(1,ms,mt) ) / xjac
+      BB2 = (F0*F0 + dpsidx*dpsidx + dpsidy*dpsidy) / BigR**2  
       
 #if (defined WITH_Neutrals) || (defined WITH_Impurities)
       rhon_00 = eq_g(var_rhon,ms,mt)
       rn0_corr = corr_neg_dens1(rhon_00)
+#endif
+
+#ifdef WITH_Refluid
+  nre0 = eq_g(var_nre,ms,mt)
 #endif
 
 #ifdef WITH_Impurities
@@ -305,6 +336,11 @@ do ife =1, element_list%n_elements
         C_hel = C_hel + ZJ_0 /BigR  * xjac * wst
         Area   = Area   + xjac * wst
         
+#ifdef WITH_Refluid
+        Cre_intern = Cre_intern + Vlight * F0/(sqrt(BB2)*BigR) * nre0 /BigR  * xjac * 2.d0 * PI * BigR * wst
+        Cre_hel = Cre_hel + Vlight * F0/(sqrt(BB2)*BigR) * nre0 /BigR  * xjac * wst
+#endif
+
       else
 
 #ifdef WITH_Impurities
@@ -318,6 +354,10 @@ do ife =1, element_list%n_elements
         
         heat_src_out = heat_src_out + 2.d0 * PI * BigR * xjac * wst * heat_src
         part_src_out = part_src_out + 2.d0 * PI * BigR * xjac * wst * part_src
+        
+#ifdef WITH_Refluid
+        Cre_ext = Cre_ext + Vlight * F0/(sqrt(BB2)*BigR) * nre0 /BigR  * xjac * 2.d0 * PI * BigR * wst
+#endif        
       endif
       
     enddo
@@ -330,14 +370,26 @@ pressure_in  = P_int
 pressure_out = P_ext
 current_in   = -C_intern
 current_out  = -C_ext
+#ifdef WITH_Refluid
+recurrent_in   = -Cre_intern
+recurrent_out  = -Cre_ext
+#endif
 
 current = -C_hel / MU_zero
 beta_p  = 8.d0 * PI * P_hel / (C_hel**2 )
 beta_t  = 2.d0 * P_hel / Bgeo**2 / (Area)
 beta_n  = 100.d0 * (4.*PI/10.) * beta_t / (MU_zero * abs(current) /  (aminor * Bgeo))
+#ifdef WITH_Refluid
+recurrent = -Cre_hel/MU_zero
+#else
+recurrent = 0.d0
+#endif
 
 write(*,'(A,f16.7)')    ' psi_limit        : ',psi_limit
 write(*,'(A,f16.7,A)')  ' current          : ',current/1.e6,' MA'
+#ifdef WITH_Refluid
+write(*,'(A,f16.7,A)')  ' RE current       : ',recurrent/1.e6,' MA'
+#endif
 write(*,'(A,f16.7)')    ' beta_p           : ',beta_p
 write(*,'(A,f16.7)')    ' beta_t           : ',beta_t
 write(*,'(A,f16.7,A)')  ' beta_n           : ',beta_n,' [%]'
@@ -349,6 +401,9 @@ write(*,'(A,2es18.7,A)') ' Part.src (in/out): ', part_src_in, part_src_out
 write(*,'(A,5f10.5)') ' density  (total/in/out)  : ',density,  density_in,  density_out 
 write(*,'(A,5f10.5)') ' pressure (total/in/out)  : ',pressure, pressure_in, pressure_out 
 write(*,'(A,5f10.5)') ' current  (in/out)        : ',current_in, current_out 
+#ifdef WITH_Refluid
+write(*,'(A,5f10.5)') ' Runaway current (in/out) : ',recurrent_in, recurrent_out 
+#endif
 
 return
 end subroutine integrals

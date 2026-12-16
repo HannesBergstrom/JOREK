@@ -61,8 +61,8 @@ function getmodel() {
 function setparam() {
   key=$1
   val=$2
-  matches1=`grep -c ":: *$key" $paramfile1`
-  matches2=`grep -c ":: *$key" $paramfile2`
+  matches1=`grep -c ":: *$key *=" $paramfile1`
+  matches2=`grep -c ":: *$key *=" $paramfile2`
   if [ "$matches1" -ne 1 ] && [ "$matches2" -ne 1 ]; then
     echo "ERROR: Could not set parameter $key." >&2
     exit 1

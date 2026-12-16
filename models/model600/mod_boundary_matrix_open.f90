@@ -17,6 +17,7 @@ use phys_module
 use corr_neg
 use mod_interp
 use diffusivities, only: get_dperp, get_zkperp
+use mod_prescribed_T, only: prescribed_T_eval
 
 implicit none
 
@@ -28,13 +29,17 @@ integer, intent(in)   :: i_tor_max
 real*8     :: x_g(n_gauss), x_s(n_gauss), x_t(n_gauss), x_ss(n_gauss)
 real*8     :: y_g(n_gauss), y_s(n_gauss), y_t(n_gauss), y_ss(n_gauss)
 
-real*8     :: eq_g(n_plane,n_var,n_gauss), eq_s(n_plane,n_var,n_gauss), eq_p(n_plane,n_var,n_gauss)
-real*8     :: eq_t(n_plane,n_var,n_gauss), eq_ss(n_plane,n_var,n_gauss)
-real*8     :: delta_g(n_plane,n_var,n_gauss), delta_s(n_plane,n_var,n_gauss)
+! --- Index 0 is a dump slot for variables that are not part of the model (var_xxx=0); it stays zero
+!     for the field values and its matrix/RHS contributions are discarded.
+real*8     :: eq_g(n_plane,0:n_var,n_gauss), eq_s(n_plane,0:n_var,n_gauss), eq_p(n_plane,0:n_var,n_gauss)
+real*8     :: eq_t(n_plane,0:n_var,n_gauss), eq_ss(n_plane,0:n_var,n_gauss)
+real*8     :: delta_g(n_plane,0:n_var,n_gauss), delta_s(n_plane,0:n_var,n_gauss)
+real*8     :: psi00_g(n_gauss), psi00_s(n_gauss), psi00_t(n_gauss) ! n=0 psi (for prescribed T)
+real*8     :: Tpre_ss, Tpre_st, Tpre_tt
 
 real*8     :: ELM(n_vertex_max*n_var*n_degrees*n_tor,n_vertex_max*n_var*n_degrees*n_tor)
 real*8     :: RHS(n_vertex_max*n_var*n_degrees*n_tor)
-real*8     :: rhs_ij(n_var), amat(n_var,n_var)
+real*8     :: rhs_ij(0:n_var), amat(0:n_var,0:n_var)
 
 integer    :: vertex(2), direction(2), direction_perp(2), bnd_type1, bnd_type2
 integer    :: i, j, j2, j3, ms, mt, mp, k, l, l2, l3, index_ij, index_kl, index, xcase2, is
@@ -113,6 +118,7 @@ y_g  = 0.d0; y_s  = 0.d0; y_t  = 0.d0; y_ss  = 0.d0;
 eq_g = 0.d0; eq_s = 0.d0; eq_t = 0.d0; eq_ss = 0.d0; eq_p = 0.d0;
 
 delta_g = 0.d0; delta_s = 0.d0;
+psi00_g = 0.d0; psi00_s = 0.d0; psi00_t = 0.d0
 
 direction_perp(1) = 6 / direction(2)     ! =3 if direction(2)=2, =2 if direction(2)=3
 direction_perp(2) = 4
@@ -162,6 +168,12 @@ do i=1,2    ! sum over 2 verices
       y_g(ms)  = y_g(ms)  + nodes(i)%x(1,j2,2) * element_size_ij * H1(i,j,ms)
       y_s(ms)  = y_s(ms)  + nodes(i)%x(1,j2,2) * element_size_ij * H1_s(i,j,ms)
       y_t(ms)  = y_t(ms)  + nodes(i)%x(1,j3,2) * element_size_ij * H1(i,j,ms)   * element_size_perp
+
+      if ( .not. with_T ) then
+        psi00_g(ms) = psi00_g(ms) + nodes(i)%values(1,j2,var_psi) * element_size_ij * H1(i,j,ms)
+        psi00_s(ms) = psi00_s(ms) + nodes(i)%values(1,j2,var_psi) * element_size_ij * H1_s(i,j,ms)
+        psi00_t(ms) = psi00_t(ms) + nodes(i)%values(1,j3,var_psi) * element_size_ij * H1(i,j,ms)   * element_size_perp
+      end if
 
       do mp=1,n_plane
 
@@ -229,10 +241,17 @@ do ms=1, n_gauss
     B0_R =   ps0_y / x_g(ms)
     B0_Z = - ps0_x / x_g(ms)
 
-    r0    = eq_g(mp,var_rho,ms)
-    r0_s  = eq_s(mp,var_rho,ms)
-    r0_t  = eq_t(mp,var_rho,ms)
-    r0_p  = eq_p(mp,var_rho,ms)
+    if (with_rho) then
+      r0    = eq_g(mp,var_rho,ms)
+      r0_s  = eq_s(mp,var_rho,ms)
+      r0_t  = eq_t(mp,var_rho,ms)
+      r0_p  = eq_p(mp,var_rho,ms)
+    else
+      r0    = 1.d0
+      r0_s  = 0.d0
+      r0_t  = 0.d0
+      r0_p  = 0.d0
+    endif
     r0_x = (   y_t(ms) * r0_s - y_s(ms) * r0_t ) / xjac
     r0_y = ( - x_t(ms) * r0_s + x_s(ms) * r0_t ) / xjac
 
@@ -252,10 +271,19 @@ do ms=1, n_gauss
       T0_t   = Te0_t + Ti0_t
       T0_p   = Te0_p + Ti0_p
     else
-      T0     = eq_g(mp,var_T,ms)
-      T0_s   = eq_s(mp,var_T,ms)
-      T0_t   = eq_t(mp,var_T,ms)
-      T0_p   = eq_p(mp,var_T,ms)
+      if (with_T) then
+        T0     = eq_g(mp,var_T,ms)
+        T0_s   = eq_s(mp,var_T,ms)
+        T0_t   = eq_t(mp,var_T,ms)
+        T0_p   = eq_p(mp,var_T,ms)
+      else
+        ! --- Prescribed T(psi_n) from the n=0 flux (second derivatives not needed here)
+        call prescribed_T_eval(xpoint2, xcase2, Z_xpoint, psi_axis, psi_bnd,                       &
+                               psi00_g(ms), psi00_s(ms), psi00_t(ms), 0.d0, 0.d0, 0.d0,            &
+                               y_g(ms),     y_s(ms),     y_t(ms),     0.d0, 0.d0, 0.d0,            &
+                               T0, T0_s, T0_t, Tpre_ss, Tpre_st, Tpre_tt)
+        T0_p   = 0.d0
+      endif
 
       Ti0    = T0    * 0.5d0  
       Ti0_s  = T0_s  * 0.5d0 

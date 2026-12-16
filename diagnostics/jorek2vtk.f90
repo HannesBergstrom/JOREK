@@ -1,6 +1,7 @@
 !> Program to convert a JOREK2 restart file into binary VTK format
 program jorek2vtk
 
+use constants
 use mod_parameters, only: n_var, variable_names
 use data_structure
 use phys_module
@@ -25,6 +26,7 @@ use mod_atomic_coeff_deuterium, only : ad_deuterium , atomic_coeff_deuterium
 use coupling_variables
 use mod_coupling_settings
 use mod_particle_group_id
+use mod_prescribed_T, only: prescribed_T, prescribed_T_eval
 implicit none
 
 type (type_node_list)   ,     pointer :: node_list
@@ -34,6 +36,7 @@ type (type_bnd_element_list), pointer :: bnd_elm_list
 type (type_bnd_node_list),    pointer :: bnd_node_list 
 
 integer               :: nnoel, nnos, nel, nsub, inode, ielm, n_scalars, n_vectors
+integer               :: i_T !< index of the temperature in scalars (var_T, or an extra entry if T is prescribed)
 real*4,allocatable    :: currdens(:), xyz (:,:), scalars(:,:), vectors(:,:,:)
 real*4                :: time_vtk
 integer,allocatable   :: ien (:,:)
@@ -94,6 +97,7 @@ real*8                :: psi_norm, psi_bnd, grad_psi
 real*8                :: J_phi, J_R, J_Z, eta_T
 real*8                :: E_phi, E_R, E_Z, dU_x, dU_y, Jpol_R, Jpol_Z, FFp
 real*8                :: xjac, xjac_x, xjac_y, v_perp, Psi_J, R_p, error, Btot, BigR, BB2_zero, Bv2, grad_chi(3)
+real*8, allocatable   :: BigR_array(:)
 real*8                :: particle_source, D_prof, ZK_prof, source_pellet, ZKpar_T
 real*8                :: Jb,rho_norm,t_norm
 integer               :: i_elm_axis, i_elm_xpoint(2), k_tor, ifail, ierr
@@ -124,9 +128,9 @@ integer               :: i_psin, i_test, iimp(6), i_ne, ineu(7), ibg_tot, i_pell
 integer               :: i_full(11), i_vec_B, i_vec_V, i_vec_E, i_vec_Jpol, i_vec_gvec(3), i_vec_vac(2)
 integer, allocatable  :: iibg(:), iproj(:)
 character*36          :: imp_label, proj_label
+real*8                :: Vlight
 
 real*8, dimension(0:n_order-1,0:n_order-1,0:n_order-1) :: chi, chi_corr
-
 #ifdef WITH_Impurities
 ! See https://www.jorek.eu/wiki/doku.php?id=model500_501_555 for details
 ! Atomic physics coefficients:
@@ -198,6 +202,7 @@ allocate(element_list)
 allocate(bnd_elm_list)
 allocate(bnd_node_list)
 
+
 ! --- Initialise input parameters and read the input namelist.
 my_id     = 0
 call initialise_parameters(my_id, "__NO_FILENAME__")
@@ -236,6 +241,9 @@ if (use_imp_adas .and. (nimp_bg(1) > 0.d0)) then
   include_radiation = .true.
 endif
 #endif
+
+Vlight  = vpar_re_sign * SPEED_OF_LIGHT * sqrt(MU_ZERO * central_mass * atomic_mass_unit * central_density*1.d20) * sqrt ( 1.d0 - 1.d0 / gamma_rel**2 )
+
 
 ! --- Read parameters from namelist file 'vtk.nml' if it exists
 open(42, file='vtk.nml', action='read', status='old', iostat=ierr)
@@ -321,6 +329,9 @@ if ( SI_units ) then
    if (with_Vpar) then
       variable_names_si(var_Vpar)='Vpar_km/s   '
    endif
+   if (with_refluid) then
+      variable_names_si(var_nre)='nre_m-3   '
+   endif
 #endif
 
 #if (defined WITH_Neutrals) || (defined WITH_Impurities)
@@ -335,6 +346,9 @@ n_scalars = 0
 do i=1, n_var
   call add_vtk_entry(variable_names(i), variable_names_si(i), i_test, n_scalars, si_units, scalar_names) 
 enddo
+! --- Prescribed temperature T(psi_n) (model600, with_T=.false.): output it like the evolved T
+i_T = var_T
+if (prescribed_T) call add_vtk_entry('T           ', 'Te_keV      ', i_T, n_scalars, si_units, scalar_names)
 
 if (include_bootstrap) then
   if (.not. bootstrap) write(*,*)'VTK WARNING: if you want the bootstrap, please set bootstrap=.t. in your input file!'
@@ -504,6 +518,9 @@ nnos = nsub*nsub*element_list%n_elements
 allocate(currdens(nnos),xyz(3,nnos),scalars(nnos,1:n_scalars),vectors(nnos,3,1:n_vectors))
 currdens = 0.
 
+allocate(BigR_array(nnos))
+BigR_array = 0.
+
 nnoel = 4
 nel   = (nsub-1)*(nsub-1)*element_list%n_elements
 allocate(ien(nnoel,nel))
@@ -563,7 +580,7 @@ do i=1,element_list%n_elements
       if ( xjac == 0.d0 ) xjac = 1.d-8
 
       BigR  = R
-
+      
       xjac_x  = (R_ss*Z_t**2 - Z_ss*R_t*Z_t - 2.d0*R_st*Z_s*Z_t   &
               + Z_st*(R_s*Z_t + R_t*Z_s) + R_tt*Z_s**2 - Z_tt*R_s*Z_s) / xjac
 
@@ -579,6 +596,8 @@ do i=1,element_list%n_elements
       Bv2 = dot_product(grad_chi,grad_chi)
 
       inode = inode+1
+      
+      BigR_array(inode) = R
       
       if (RphiZ_coords) then
         xyz(1:3,inode) = (/ R, 0.d0,    Z /)
@@ -621,7 +640,7 @@ do i=1,element_list%n_elements
            T0_s = Ti0_s + Te0_s
            T0_t = Ti0_t + Te0_t
         else
-          call interp(node_list,element_list,i,var_T,  i_tor,s,t,T0, T0_s, T0_t, T0_st, T0_ss, T0_tt)
+          call interp_T(i,i_tor,s,t,T0, T0_s, T0_t, T0_st, T0_ss, T0_tt)
           Te0    = T0  /2.d0;     Ti0    = T0  /2.d0
           Te0_s  = T0_s/2.d0;     Ti0_s  = T0_s/2.d0
           Te0_t  = T0_t/2.d0;     Ti0_t  = T0_t/2.d0
@@ -739,6 +758,10 @@ do i=1,element_list%n_elements
           call interp(node_list,element_list,i,m,i_tor,s,t,P,P_s,P_t,P_st,P_ss,P_tt)
           scalars(inode,m) = P * HZ(i_tor,i_plane)
         enddo
+        if (prescribed_T) then
+          call interp_T(i,i_tor,s,t,P,P_s,P_t,P_st,P_ss,P_tt)
+          scalars(inode,i_T) = P * HZ(i_tor,i_plane)
+        end if
 
         if (include_projections) then
           do i_proj=1,n_aux_var
@@ -773,7 +796,7 @@ do i=1,element_list%n_elements
              TT_s = Ti_s + Te_s
              TT_t = Ti_t + Te_t
           else
-             call interp(node_list,element_list,i,var_T,  i_tor,s,t,TT ,TT_s, TT_t, TT_st, TT_ss, TT_tt)
+             call interp_T(i,i_tor,s,t,TT ,TT_s, TT_t, TT_st, TT_ss, TT_tt)
           endif
  
           if (with_Vpar) then
@@ -838,6 +861,10 @@ do i=1,element_list%n_elements
              call interp(node_list,element_list,i,m,i_tor,s,t,P,P_s,P_t,P_st,P_ss,P_tt)
              scalars(inode,m) = scalars(inode,m) + P * HZ(i_tor,i_plane)
           enddo
+          if (prescribed_T) then
+            call interp_T(i,i_tor,s,t,P,P_s,P_t,P_st,P_ss,P_tt)
+            scalars(inode,i_T) = scalars(inode,i_T) + P * HZ(i_tor,i_plane)
+          end if
 
           if (include_projections) then
             do i_proj=1,n_aux_var
@@ -864,7 +891,7 @@ do i=1,element_list%n_elements
             T_or_Te_corr = corr_neg_temp(Te0*2.d0)/2.d0
             T_or_Te_0    = Te_0
           else
-            call interp(node_list,element_list,i,var_T,  i_tor,s,t,T0, T0_s, T0_t, T0_st, T0_ss, T0_tt)
+            call interp_T(i,i_tor,s,t,T0, T0_s, T0_t, T0_st, T0_ss, T0_tt)
             Te0    = T0  /2.d0;     Ti0    = T0  /2.d0
             Te0_s  = T0_s/2.d0;     Ti0_s  = T0_s/2.d0
             Te0_t  = T0_t/2.d0;     Ti0_t  = T0_t/2.d0
@@ -1037,7 +1064,7 @@ do i=1,element_list%n_elements
 
         if (include_fluxes) then
 
-          scalars(inode,i_flux(1))   = scalars(inode,var_rho) * scalars(inode,var_T)
+          scalars(inode,i_flux(1))   = scalars(inode,var_rho) * scalars(inode,i_T)
 
           if (grad_psi .ne. 0.d0) then
 
@@ -1106,6 +1133,10 @@ do i=1,element_list%n_elements
              call interp(node_list,element_list,i,m,i_tor,s,t,P,P_s,P_t,P_st,P_ss,P_tt)
              scalars(inode,m) = scalars(inode,m) + P * HZ(i_tor,i_plane)
           enddo
+          if (prescribed_T) then
+            call interp_T(i,i_tor,s,t,P,P_s,P_t,P_st,P_ss,P_tt)
+            scalars(inode,i_T) = scalars(inode,i_T) + P * HZ(i_tor,i_plane)
+          end if
 
           if (include_projections) then
             do i_proj=1,n_aux_var
@@ -1136,7 +1167,7 @@ do i=1,element_list%n_elements
              TT_s = Ti_s + Te_s
              TT_t = Ti_t + Te_t
           else
-             call interp(node_list,element_list,i,var_T,  i_tor,s,t,TT ,TT_s, TT_t, TT_st, TT_ss, TT_tt)
+             call interp_T(i,i_tor,s,t,TT ,TT_s, TT_t, TT_st, TT_ss, TT_tt)
           endif
          
           if (with_Vpar) then
@@ -1417,6 +1448,7 @@ do i=1,element_list%n_elements
     enddo  ! nsub
   enddo     ! nsub
 
+
   do j=1,nsub-1
     do k=1,nsub-1
       ielm	  = ielm+1
@@ -1446,7 +1478,7 @@ enddo  ! n_elements
         T_or_Te_corr = corr_neg_temp(T_real8*2.d0)/2.d0
         T_or_Te_0    = Te_0
       else
-        T_real8 = scalars(i,var_T)
+        T_real8 = scalars(i,i_T)
         Te_corr_eV = corr_neg_temp(T_real8)/(2.d0*EL_CHG*MU_ZERO*central_density*1.d20)
         Te_eV = T_real8/(2.d0*EL_CHG*MU_ZERO*central_density*1.d20)
         T_or_Te      = T_real8 
@@ -1484,8 +1516,12 @@ enddo  ! n_elements
       scalars(i,ineu(3)) = LradDcont_T * r0_real8**2.d0
 #ifdef fullmhd
       scalars(i,ineu(4)) = 0.d0   ! NEEDS BE CALCULATED FOR FULL MHD ELESEWHERE! 
-#else /* not fullmhd */ 
-      scalars(i,ineu(4)) = (2/(3 * BigR**2)) * eta_Sp * scalars(i,var_zj)**2.d0
+#else /* not fullmhd */
+#ifdef WITH_Refluid
+      scalars(i,ineu(4)) = (2/(3 * BigR**2)) * eta_Sp * ( scalars(i,var_zj) - Vlight * F0 / (Btot*BigR) * scalars(i,var_nre) )**2.d0
+#else
+      scalars(i,ineu(4)) = (2/(3 * BigR**2)) * eta_Sp * scalars(i,var_zj) **2.d0
+#endif
 #endif
 #endif /* with neutrals */
       
@@ -1562,7 +1598,7 @@ enddo  ! n_elements
        T_or_Te_corr = corr_neg_temp(T_real8*2.d0)/2.d0
        T_or_Te_0    = Te_0
      else
-       T_real8 = scalars(i,var_T)
+       T_real8 = scalars(i,i_T)
        Te_corr_eV = corr_neg_temp(T_real8)/(2.d0*EL_CHG*MU_ZERO*central_density*1.d20)
        Te_eV = T_real8/(2.d0*EL_CHG*MU_ZERO*central_density*1.d20)
        T_or_Te      = T_real8 
@@ -1677,7 +1713,11 @@ enddo  ! n_elements
      end do
      scalars(i,iimp(1)) = (2./3.) * scalars(i,var_rhoimp) * E_ion
      scalars(i,iimp(2)) = (r0_corr+beta_imp*rimp0_corr) * rimp0_corr * Lrad
-     scalars(i,iimp(3)) = (2./(3. * BigR**2)) * eta_Sp * scalars(i,var_zj)**2.d0
+#ifdef WITH_Refluid
+     scalars(i,iimp(3)) = (2./(3. * BigR**2)) * eta_Sp * ( scalars(i,var_zj) - Vlight * F0 / (Btot*BigR) * scalars(i,var_nre) )**2.d0
+#else
+     scalars(i,iimp(3)) = (2./(3. * BigR**2)) * eta_Sp * scalars(i,var_zj) **2.d0
+#endif
      scalars(i,iimp(4)) = Z_imp
      scalars(i,iimp(5)) = Z_eff
      scalars(i,iimp(6)) = beta_imp
@@ -1704,7 +1744,7 @@ enddo  ! n_elements
         call atomic_coeff_deuterium(T_real8, Sion_T, dSion_dT, Srec_T, dSrec_dT, LradDcont_T, dLradDcont_dT, &
                                     LradDcont_corr, dLradDcont_dT_corr, LradDrays_T, dLradDrays_dT, r0_real8, rn0_real8, .true. )
       else
-        T_real8 = scalars(i,var_T)
+        T_real8 = scalars(i,i_T)
         call atomic_coeff_deuterium(0.5d0*T_real8, Sion_T, dSion_dT, Srec_T, dSrec_dT, LradDcont_T, dLradDcont_dT, &
                                     LradDcont_corr, dLradDcont_dT_corr, LradDrays_T, dLradDrays_dT, r0_real8, rn0_real8, .true. )
       endif
@@ -1743,7 +1783,7 @@ if (SI_units) then
       scalars(i,var_Ti ) = scalars(i,var_Ti)  / MU_zero / (central_density * 1d20) / EL_CHG /1.e3 
       scalars(i,var_Te ) = scalars(i,var_Te)  / MU_zero / (central_density * 1d20) / EL_CHG /1.e3 
     else
-      scalars(i,var_T  ) = scalars(i,var_T)   / MU_zero / (central_density * 1d20) / EL_CHG /2./1.e3 !(assumes Te=Ti=T/2)
+      scalars(i,i_T) = scalars(i,i_T)   / MU_zero / (central_density * 1d20) / EL_CHG /2./1.e3 !(assumes Te=Ti=T/2)
     endif
     !===========================================Velocity
     scalars(i,var_UR) = scalars(i,var_UR) /t_norm/1.e3
@@ -1806,7 +1846,7 @@ if (SI_units) then
       scalars(i,var_Te) = scalars(i,var_Te) / MU_zero / (central_density * 1d20) / EL_CHG /1.e3 !
     else
     !===========================================electron temperature in keV
-      scalars(i,var_T) = scalars(i,var_T) / MU_zero / (central_density * 1d20) / EL_CHG /2./1.e3 !(assumes Te=Ti=T/2)
+      scalars(i,i_T) = scalars(i,i_T) / MU_zero / (central_density * 1d20) / EL_CHG /2./1.e3 !(assumes Te=Ti=T/2)
     endif
     !=====================================Vparal in km/s *Btot!!!
     if (with_Vpar) then
@@ -1821,6 +1861,12 @@ if (SI_units) then
     !===================================== Impurity density in 1e20m-3
     scalars(i,var_rhoimp) = scalars(i,var_rhoimp) * central_density * m_i_over_m_imp
 #endif
+
+#ifdef WITH_Refluid
+    !===================================== RE density in m-3
+    scalars(i,var_nre) = scalars(i,var_nre)* sqrt(rho_norm / MU_zero) / EL_CHG/BigR_array(i)
+#endif
+
     !=====================Pressure in kPa
     if (include_fluxes) scalars(i,i_flux(1)) = scalars(i,i_flux(1)) / MU_zero/1.e3
     if (include_neo) then
@@ -1864,7 +1910,7 @@ if (SI_units) then
         Te_corr_eV = corr_neg_temp(T_real8*2.d0)/(2.d0*EL_CHG*MU_ZERO*central_density*1.d20)
         Te_eV = T_real8/(EL_CHG*MU_ZERO*central_density*1.d20)
       else
-        T_real8 = scalars(i,var_T)*1.e3*2.*EL_CHG*MU_zero*(central_density * 1.d20)
+        T_real8 = scalars(i,i_T)*1.e3*2.*EL_CHG*MU_zero*(central_density * 1.d20)
         Te_corr_eV = corr_neg_temp(T_real8)/(2.d0*EL_CHG*MU_ZERO*central_density*1.d20)
         Te_eV = T_real8/(2.d0*EL_CHG*MU_ZERO*central_density*1.d20)
       endif
@@ -1893,7 +1939,12 @@ if (SI_units) then
 
       scalars(i,ineu(3)) = LradDcont_T * (r0_tmp*1.d20)**2.d0 / coef_rad_1  !< outputs radiation power (i.e. what a bolometer would measure), rather than the radiative cooling
 
-      scalars(i,ineu(4)) = eta_Sp * (1.d6*scalars(i,var_zj))**2.d0
+#ifdef WITH_Refluid
+      scalars(i,ineu(4)) = eta_Sp * (1.d6* (scalars(i,var_zj) + vpar_re_sign * SPEED_OF_LIGHT * EL_CHG * scalars(i,var_nre) * 1.d-6 ) )**2.d0
+#else
+      scalars(i,ineu(4)) = eta_Sp * (1.d6* scalars(i,var_zj))**2.d0
+#endif
+
 #endif /* WITH_Neutrals but not WITH_Impurities */
       !--------------------------------------------------------
       ! --- Radiation from background impurity
@@ -1970,6 +2021,38 @@ write(*,*) 'done.'
 
 
 contains
+
+
+
+  !> Interpolate the temperature (harmonic i_harm) at local position (s_in,t_in) of element i_elm.
+  !> For a prescribed temperature (with_T=.false.), T(psi_n) is evaluated from the n=0 flux exactly as
+  !> in the time stepping; it only has an n=0 component.
+  subroutine interp_T(i_elm, i_harm, s_in, t_in, T, T_s, T_t, T_st, T_ss, T_tt)
+
+    implicit none
+
+    integer, intent(in)  :: i_elm, i_harm
+    real*8,  intent(in)  :: s_in, t_in
+    real*8,  intent(out) :: T, T_s, T_t, T_st, T_ss, T_tt
+
+    real*8 :: ps, ps_s, ps_t, ps_st, ps_ss, ps_tt
+    real*8 :: RR, RR_s, RR_t, RR_st, RR_ss, RR_tt, ZZ, ZZ_s, ZZ_t, ZZ_st, ZZ_ss, ZZ_tt
+
+    if ( .not. prescribed_T ) then
+      call interp(node_list,element_list,i_elm,var_T,i_harm,s_in,t_in,T,T_s,T_t,T_st,T_ss,T_tt)
+    else if ( i_harm /= 1 ) then
+      T = 0.d0; T_s = 0.d0; T_t = 0.d0; T_st = 0.d0; T_ss = 0.d0; T_tt = 0.d0
+    else
+      call interp(node_list,element_list,i_elm,var_psi,1,s_in,t_in,ps,ps_s,ps_t,ps_st,ps_ss,ps_tt)
+      call interp_RZ(node_list,element_list,i_elm,s_in,t_in,RR,RR_s,RR_t,RR_st,RR_ss,RR_tt,         &
+                     ZZ,ZZ_s,ZZ_t,ZZ_st,ZZ_ss,ZZ_tt)
+      call prescribed_T_eval(ES%xpoint, ES%xcase, ES%Z_xpoint, ES%psi_axis, ES%psi_bnd,            &
+                             ps, ps_s, ps_t, ps_ss, ps_st, ps_tt,                                  &
+                             ZZ, ZZ_s, ZZ_t, ZZ_ss, ZZ_st, ZZ_tt,                                  &
+                             T,  T_s,  T_t,  T_ss,  T_st,  T_tt)
+    end if
+
+  end subroutine interp_T
 
 
 

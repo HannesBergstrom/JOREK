@@ -206,12 +206,16 @@ ifeq (.true., $(shell ./util/config.sh -p with_rho))
   DEFINES  := $(DEFINES) -DWITH_Rho
 endif
 
+ifeq (.true., $(shell ./util/config.sh -p with_T))
+  DEFINES  := $(DEFINES) -DWITH_T
+endif
+
 ifeq (.true., $(shell ./util/config.sh -p with_impurities))
   DEFINES  := $(DEFINES) -DWITH_Impurities
 endif
 
 ifeq (.true., $(shell ./util/config.sh -p with_refluid))
-  DEFINES  := $(DEFINES) -DWITH_REFluid
+  DEFINES  := $(DEFINES) -DWITH_Refluid
 endif
 
 ifneq (0, $(shell ./util/config.sh -p n_mod_ext))

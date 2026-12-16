@@ -337,6 +337,35 @@ module phys_module
   logical :: visco_num_T_dependent!< Hyper-visocsity dependent on temperature? Otherwise constant.
   logical :: add_sources_in_sc    !< Whether to add effect of sources in shock-capturing stabilization or not
 
+
+    ! Runaway electron fluid and deuterium neutrals related inputs
+  real*8  :: gamma_rel			  !< Relativistic gamma assuming monoenergetic REs
+  integer*4 :: re_initialize              !< Option initialize artificial RE seed. 1: Spatially Gaussian RE seed; 2: RE seed is a scaled down J-profile; any other value implied no artificial RE seed
+  real*8  :: initial_re_current_fraction  !< J_re_seed = f * J (at t=0). Real value b/n 0 to 1. Used only when re_initialize=2
+  real*8  :: re_gauss_fact		  !< Scaling factor for Gauss-seed. Real value. Used only when re_initialize=1
+  real*8  :: re_gauss_origin		  !< Origin for Gauss-seed in units of Psi_norm. Real value b/n 0 to 1. Used only when re_initialize=1
+  real*8  :: re_gauss_width		  !< Width of Gauss seed in units of Psi_norm. Real value. Used only when re_initialize=1
+  logical :: re_trit_seed		  !< Tritium seed
+  logical :: re_compt_seed		  !< Compton seed
+  logical :: re_sec_source		  !< Avalanche source
+  real*8  :: re_sec_source_amp		  !< Artificial scaling factor applied to the avalanche source (default 1)
+  real*8  :: psinorm_aval_threshold	  !< Upper bound of psi_norm beyond which RE avalanche is set to zero
+  real*8  :: vpar_re_sign		  !< Direction of RE parallel motion (+1 or -1)
+  real*8  :: re_adv_fact		  !< fraction of speed-of-light used for RE parallel advection. Real value less than or equal to 1
+  real*8  :: Dre_par		          !< RE parallel diffusivity
+  real*8  :: Dre_iso			  !< RE parallel diffusivity
+  real*8  :: Dre_num  			  !< RE parallel diffusivity
+  real*8  :: Dre_perp(10) = 0.d0      !< RE perp. diffusivity profile (same parametrisation as D_perp), added to Dre_iso
+
+  logical :: Dcontrad  			  !< Deuterium continuous radiation .t. or .f.
+  
+  real*8  :: impdens_init
+
+
+  type (flat_injection) :: imp_inj_flat(1:3), deut_inj_flat(1:3)
+
+
+
   !> @name VMS terms: The logical flag 'use_vms' enables to use variable
   !multiscale based stabilization in fullmhd model 750. The coefficients
   !vms_coeff_var are the real parameters to scale the stabilization added in
@@ -348,6 +377,7 @@ module phys_module
   real*8     :: vms_coeff_T, vms_coeff_Te, vms_coeff_Ti
   real*8     :: vms_coeff_rho, vms_coeff_rhon, vms_coeff_rhoimp
   
+
   !> @name Timestepping parameters
   real*8  :: tstep             		!< Size of the timesteps (\f$ \Delta t \f$)
   real*8  :: tstep_prev                 !< Previous time-step if using variable dt Gears
@@ -474,6 +504,7 @@ module phys_module
   real*8  :: ksi_ion            !< Energy cost of each ionization, ksi_ion / mu_0 / (gamma-1) / e = 13.7 eV
   real*8  :: delta_n_convection !< Switch to activate the convection term for neutrals (at the plasma velocity)
   real*8  :: nimp_bg(n_imp_max) !< Density of background impurities (in \f$m^{-3}\f$)
+  logical :: bg_imp_radiation   !< Include radiation from the background impurities (nimp_bg)
   integer :: index_main_imp     !< Index of the main impurity species (in imp_type and nimp_bg) solved with continuity equation
                                
   !> @name Shattered Pellet Injection related input parameters
@@ -546,6 +577,11 @@ module phys_module
   real*8  :: axis_srch_radius  !< Magnetic axis will be searched inside a circle with this radius
   real*8  :: delta_psi_GS      !< Expected psi_bnd - psi_axis for the final equilibrium  
   logical :: newton_GS_fixbnd  !< Newton instead of Picard iterations for fixed-boundary equilibria?
+  real*8  :: current_ref_fixbnd  !< Target total toroidal current |Ip| [A] for fixed-boundary equilibria. FF' is rescaled
+                                 !< by FF_fact_fixbnd during the GS iterations to match it (only magnitude is used; >1.d20: off)
+  real*8  :: FB_Ip_fixbnd        !< Relaxation of the FF' scale factor update for current_ref_fixbnd (1: full update)
+  real*8  :: FF_fact_fixbnd = 1.d0 !< Factor applied to the FF' profile; determined by the fixed-boundary Ip feedback
+                                   !< and stored in the restart file (not an input parameter)
   logical :: newton_GS_freebnd !< Newton instead of Picard iterations for free-boundary equilibria?
   logical :: equil_initialized = .false. !< Workaround to prevent determining lcfs shape when the equilibrium hasn't been initialized (by restarting or calling equilibrium)
  
@@ -883,10 +919,10 @@ module phys_module
   !> @name Global quantities determined in each time step
   real*8, allocatable :: R_axis_t(:), Z_axis_t(:), psi_axis_t(:), R_xpoint_t(:,:), Z_xpoint_t(:,:),           &
     psi_xpoint_t(:,:), R_bnd_t(:), Z_bnd_t(:), psi_bnd_t(:),                                                  &
-    current_t(:), beta_p_t(:), beta_t_t(:), beta_n_t(:), density_in_t(:), density_out_t(:), pressure_in_t(:), &
+    current_t(:), re_current_t(:), beta_p_t(:), beta_t_t(:), beta_n_t(:), density_in_t(:), density_out_t(:), pressure_in_t(:), &
     pressure_out_t(:), heat_src_in_t(:), heat_src_out_t(:), part_src_in_t(:), part_src_out_t(:),   &
     E_tot_t(:), Helicity_tot_t(:), Kin_perp_tot_t(:), thermal_tot_t(:), kin_par_tot_t(:), ohmic_tot_t(:),      &
-    Wmag_tot_t(:), Ip_tot_t(:), flux_Pvn_t(:), flux_qpar_t(:), dE_tot_dt(:), flux_qperp_t(:), flux_kinpar_t(:), &
+    Wmag_tot_t(:), dEtot_RE_dt(:), dEkin_RE_dt(:), Ip_tot_t(:), Ipre_tot_t(:), flux_Pvn_t(:), flux_qpar_t(:), dE_tot_dt(:), flux_qperp_t(:), flux_kinpar_t(:), &
     dWmag_tot_dt(:), dthermal_tot_dt(:), dkinpar_tot_dt(:), dkinperp_tot_dt(:), friction_dissip_tot_t(:), &
     Magwork_tot_t(:), thmwork_tot_t(:), viscopar_dissip_tot_t(:), viscopar_flux_t(:), li3_t(:),      &
     li3_tot_t(:), part_src_tot_t(:), heat_src_tot_t(:), volume_t(:), area_t(:), mag_ener_src_tot(:), &
@@ -982,9 +1018,11 @@ module phys_module
   real*8  :: zjz_0, zjz_1,  zj_coef(10)
   real*8  :: D_neutral
 
-  !> @name Global quantity for REs 
-  real*8, allocatable :: re_current_t(:), Ipre_tot_t(:)
-
+  !> @name Wall collision input parameters
+  character(len=256)  :: wall_collision_model = 'wall.h5'
+  integer(kind=4)     :: max_depth_wall = 6
+ 
+ 
   !> @name Particles-related input parameters
   logical :: use_particles        !< Flag if simulation contains particles
   integer :: n_aux_var            !< number of variables in aux_node_list

@@ -190,6 +190,7 @@ namelist /in1/  tstep, nstep, tstep_n, nstep_n,                     &
                 K_Dmv, A_Dmv, L_tube, V_Dmv, P_Dmv,                 &
                 spi_Vel_diff, t_ns, JET_MGI, ASDEX_MGI,             &
                 delta_n_convection, nimp_bg, output_prad_phi,       &
+                bg_imp_radiation,                                   &
                 RMP_on, RMP_har_cos,RMP_har_sin, spi_shard_file,    &
                 spi_plume_file, spi_plume_hdf5,                     &
                 RMP_growth_rate, RMP_ramp_up_time,                  &
@@ -199,6 +200,7 @@ namelist /in1/  tstep, nstep, tstep_n, nstep_n,                     &
                 index_main_imp,                                     &
                 amix, amix_freeb, equil_accuracy, use_imp_adas,     &
                 equil_accuracy_freeb, current_ref, FB_Ip_position,  &
+                current_ref_fixbnd, FB_Ip_fixbnd,                   &
                 FB_Ip_integral, Z_axis_ref, FB_Zaxis_position,      &
                 FB_Zaxis_derivative,FB_Zaxis_integral, start_VFB,   &
                 n_feedback_current, n_feedback_vertical,            &
@@ -258,6 +260,14 @@ namelist /in1/  tstep, nstep, tstep_n, nstep_n,                     &
                 visco_old_setup, visco_heating, eta_coul_log_dep,   &
                 export_polar_boundary, xpoint_search_tries,         &
                 use_manual_random_seed, manual_seed,                &
+                gamma_rel, re_initialize, re_gauss_width,           &
+                re_gauss_origin, re_gauss_fact,  vpar_re_sign,      &
+                re_trit_seed, re_compt_seed, re_sec_source,         &
+                re_sec_source_amp,                                  &
+                re_adv_fact, Dre_par, Dre_iso, Dre_num, Dre_perp,   &
+                initial_re_current_fraction, impdens_init,          &
+                psinorm_aval_threshold, Dcontrad,                   &
+                imp_inj_flat, deut_inj_flat,                        &
                 use_fixed_rng_value, fixed_rng_value,               &
                 loop_voltage, export_aux_node_list,                 &
                 use_zkperp_times_density, zkperp_density_floor
@@ -408,6 +418,12 @@ if ( my_id == 0 ) then
       stop
     end if
   end do
+
+  if ( (.not. with_T) .and. with_TiTe ) then
+    write(*,*) "ERROR: with_T=.false. (prescribed temperature) is only implemented for the single-temperature"
+    write(*,*) "       model. Set with_TiTe=.false. or with_T=.true. EXITING!"
+    stop
+  end if
 
   if (using_spi) call init_spi_all()
   ! ---- This is an ad hoc way to stop duplication of neutral source and ionized main species source, should find a permanenty solution later

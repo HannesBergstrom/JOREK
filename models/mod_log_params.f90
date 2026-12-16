@@ -789,6 +789,8 @@ write(*,'(1x,a)',advance='no') ' USE_DOMM            : '
   write(*,REAL_FMT) 'equil_accuracy        ', equil_accuracy
   write(*,REAL_FMT) 'axis_srch_radius      ', axis_srch_radius
   write(*,REAL_FMT) 'delta_psi_GS          ', delta_psi_GS
+  write(*,REAL_FMT) 'current_ref_fixbnd    ', current_ref_fixbnd
+  write(*,REAL_FMT) 'FB_Ip_fixbnd          ', FB_Ip_fixbnd
   write(*,LOGI_FMT) 'newton_GS_fixbnd      ', newton_GS_fixbnd
   write(*,LOGI_FMT) 'newton_GS_freebnd     ', newton_GS_freebnd
   
@@ -988,6 +990,7 @@ write(*,'(1x,a)',advance='no') ' USE_DOMM            : '
      write(*,REAL_FMT) 't_ns                ',  t_ns
      write(*,REAL_FMT) 'delta_n_convection  ',  delta_n_convection
      write(*,REAL_FMT) 'nimp_bg             ',  nimp_bg
+     write(*,LOGI_FMT) 'bg_imp_radiation    ',  bg_imp_radiation
      write(*,INTG_FMT) 'n_adas              ',  n_adas
      do i = 1, n_adas
        write(*,CHAR_FMT2) 'imp_type(',i,')    ', trim(imp_type(i))
@@ -1039,6 +1042,28 @@ write(*,'(1x,a)',advance='no') ' USE_DOMM            : '
      write(*,REAL_FMT) 'spi_Vel_diff        ',  spi_Vel_diff
    end if
 #endif
+
+   !< Additional log for REs
+#if (defined WITH_Refluid)
+     write(*,REAL_FMT) 'gamma_rel           ',  gamma_rel
+     write(*,INTG_FMT) 're_initialize       ',  re_initialize
+     write(*,REAL_FMT) 'initial_re_current_fraction ',  initial_re_current_fraction
+     write(*,REAL_FMT) 're_gauss_fact       ',  re_gauss_fact
+     write(*,REAL_FMT) 're_gauss_origin     ',  re_gauss_origin
+     write(*,REAL_FMT) 're_gauss_width      ',  re_gauss_width
+     write(*,LOGI_FMT) 're_trit_seed        ',  re_trit_seed
+     write(*,LOGI_FMT) 're_compt_seed       ',  re_compt_seed
+     write(*,LOGI_FMT) 're_sec_source       ',  re_sec_source
+     write(*,REAL_FMT) 're_sec_source_amp   ',  re_sec_source_amp
+     write(*,REAL_FMT) 'psinorm_aval_threshold',  psinorm_aval_threshold
+     write(*,REAL_FMT) 're_adv_fact         ',  re_adv_fact
+     write(*,REAL_FMT) 'Dre_par             ',  Dre_par
+     write(*,REAL_FMT) 'Dre_iso        	    ',  Dre_iso
+     write(*,REAL_FMT) 'Dre_num             ',  Dre_num
+     write(*,REAL_FMT) 'Dre_perp            ',  Dre_perp(1:6)
+     write(*,REAL_FMT) 'vpar_re_sign        ',  vpar_re_sign
+#endif
+
   write(*,REAL_FMT) 'loop_voltage          ',loop_voltage
   write(*,INTG_FMT) 'n_aux_var             ',n_aux_var
   write(*,LOGI_FMT) 'restart_particles     ',restart_particles

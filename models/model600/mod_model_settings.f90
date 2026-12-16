@@ -4,11 +4,12 @@ module mod_model_settings
 implicit none
 
 logical, parameter :: with_rho        = .true.
+logical, parameter :: with_T          = .true.  !< .false.: T is not evolved but prescribed as T(psi_n) (single-temperature only)
 logical, parameter :: with_vpar       = .true.
 logical, parameter :: with_TiTe       = .false.
 logical, parameter :: with_neutrals   = .false. 
-logical, parameter :: with_impurities = .false.
-logical, parameter :: with_refluid    = .false. ! not yet possible to switch
+logical, parameter :: with_impurities = .true.
+logical, parameter :: with_refluid    = .false. 
 
 
 ! ##################################################################################################
@@ -17,7 +18,7 @@ logical, parameter :: with_refluid    = .false. ! not yet possible to switch
 
 
 ! The following line is needed by ./util/config.sh:
-! #SETTINGS# with_vpar with_TiTe with_rho with_neutrals with_impurities
+! #SETTINGS# with_vpar with_TiTe with_rho with_T with_neutrals with_impurities with_refluid
 
 integer, parameter :: jorek_model     = 600
 
@@ -40,7 +41,11 @@ logical, parameter :: with_ext(n_mod_ext) = &
   (/ with_TiTe, with_vpar, with_rho, with_neutrals, with_impurities, with_refluid /)
 
 ! --- number of variables (for base model, extension, and in total)
-integer, parameter :: n_var_base        = 5         !< number of variables in base model
+! --- The 5th base variable is the temperature slot: T (single temperature) or Ti (with_TiTe).
+!     With with_T=.false. (and with_TiTe=.false.) the slot is removed and T is prescribed as a
+!     function of the n=0 normalized poloidal flux, see models/mod_prescribed_T.f90.
+integer, parameter :: n_var_Tslot       = sum(merge( (/1/), (/0/), with_T .or. with_TiTe ))
+integer, parameter :: n_var_base        = 4 + n_var_Tslot !< number of variables in base model
 integer, parameter :: n_var_TiTe        = sum(merge( (/1/), (/0/), with_TiTe      ))
 integer, parameter :: n_var_vpar        = sum(merge( (/1/), (/0/), with_vpar      ))
 integer, parameter :: n_var_rho         = sum(merge( (/1/), (/0/), with_rho       ))
@@ -57,7 +62,7 @@ integer, parameter :: var_u    = 2
 integer, parameter :: var_zj   = 3
 integer, parameter :: var_w    = 4
 integer, parameter :: var_rho  = sum(merge( (/5/), (/0/), with_rho ))
-integer, parameter :: var_T    = sum(merge( (/0/), (/n_var_base+n_var_rho/), with_TiTe ))
+integer, parameter :: var_T    = sum(merge( (/n_var_base+n_var_rho/), (/0/), with_T .and. (.not. with_TiTe) ))
 ! --- variable indices for the model extensions
 integer, parameter :: var_Ti       = sum(merge((/n_var_base+n_var_rho             /), (/0/), with_TiTe      ))
 integer, parameter :: var_Te       = sum(merge((/n_var_base+n_var_rho+n_var_vpar+1/), (/0/), with_TiTe      ))
@@ -88,6 +93,7 @@ integer,  parameter :: n_terms_Ti   = 18
 integer,  parameter :: n_terms_vpar = 13
 integer,  parameter :: n_terms_rhon = 7
 integer,  parameter :: n_terms_rhoimp = 10
+integer,  parameter :: n_terms_nre = 9
 
 character*36, dimension(n_var, max_terms) :: term_names
 character*36, dimension(n_terms_psi),  parameter :: Psi_term_names=  &
@@ -243,6 +249,19 @@ character*36, dimension(n_terms_vpar),  parameter :: vpar_term_names=  &
                                                  'rhoimp_Eq__zeta_time_evol  ', &  !  9:
                                                  'rhoimp_Eq__Dn_perp_num_term'/)   ! 10:
 
+ character*36, dimension(n_terms_nre), parameter :: nre_term_names=  &
+                                              (/ 'nre_Eq__zeta_timevol_term ', &  !  1:
+                                                 'nre_Eq__ExB_advection     ', &  !  2:
+                                                 'nre_Eq__Parallel_advec    ', &  !  3:
+                                                 'nre_Eq__Parallel_diffusion', &  !  4:
+                                                 'nre_Eq__Perp_diffusion    ', &  !  5:
+                                                 'nre_Eq__TG_num_term       ', &  !  6:
+                                                 'nre_Eq__Tritium           ', &  !  7:
+                                                 'nre_Eq__Compton           ', &  !  8:
+                                                 'nre_Eq__Avalanche         '/)   !  9:
+
+
+
 contains
 
 
@@ -279,6 +298,8 @@ subroutine assign_term_names()
       term_names(k_var, 1:n_terms_rhon) = rhon_term_names(:)
     else if (k_var == var_rhoimp) then
       term_names(k_var, 1:n_terms_rhoimp) = rhoimp_term_names(:)
+    else if (k_var == var_nre) then
+      term_names(k_var, 1:n_terms_nre) = nre_term_names(:)
     endif
 
   enddo
@@ -315,7 +336,7 @@ elemental pure logical function ext_available(i_ext)
   else if ( i_ext == i_ext_impurities ) then
     ext_available = .true.
   else if ( i_ext == i_ext_refluid ) then
-    ext_available = .false.
+    ext_available = .true.
   end if
   
 end function ext_available
@@ -346,7 +367,7 @@ pure logical function ext_compatible(i_ext1, i_ext2)
   
   ! --- exceptions for compatibility
   if ( ( iext1 == i_ext_TiTe ) .and. ( iext2 == i_ext_refluid ) ) then
-    ext_compatible = .false. ! ### just an example
+    ext_compatible = .false. ! ###TODO: RE fluid adaptations for two temperatures still missing
   end if
   
 end function ext_compatible

@@ -31,10 +31,13 @@ integer            :: mx,my,kx,ky,nxest,nyest,lwrk,kwrk,ier,iopt,nx,ny, i1, j1,i
 integer            :: nr, nz, n_psi, nbbs, limitr, i,j, nc, n_tht, n_sol, n_ext, ivtk, n_tht_in
 character          :: AA*52, tokamak_name*50, boundary_type*50, line*100
 character          :: buffer*80, lf*1, str1*12, str2*24, string_in*250,eqdsk_string_r_min*250
-integer            :: start_idx, end_idx
+character          :: bnd_file*250
+integer            :: start_idx, end_idx, n_file
+logical            :: close_bnd
 namelist /eqdsk2jorek_params/ tokamak_name,boundary_type,ellip_in,tria_up_in,&
                               tria_low_in,quad_up_in,quad_low_in,n_tht_in,r0_in,&
-                              z0_in,a0_in,pres_bnd,B_scale,I_scale,R_scale,smth,eqdsk_string_r_min
+                              z0_in,a0_in,pres_bnd,B_scale,I_scale,R_scale,smth,eqdsk_string_r_min,&
+                              bnd_file
 
 B_scale = 1.d0/1.d0  ! scaling factor for the vacuum toroidal field 
 I_scale = 1.d0/1.d0  ! scaling factor for the toroidal current
@@ -56,6 +59,12 @@ tokamak_name  = 'ITER'
 !>   example value: 'MINOR RADIUS -> A [m]'
 boundary_type = 'OUTSIDE_WALL'
 eqdsk_string_r_min = ''
+!> bnd_file: optional ASCII file with a numerical JOREK boundary, one point per line with R and Z [m]
+!>   in the first two columns (further columns are ignored). Points must be ordered counter-clockwise
+!>   around (R_geo, Z_geo) as used by JOREK; the contour is closed automatically. Coordinates are
+!>   multiplied by R_scale. If set, it replaces the analytical boundary (ellip, tria, ... are then
+!>   only written to the namelist for information); psi_boundary is evaluated from the EQDSK flux.
+bnd_file = ''
 ellip_in    = 1.d0; tria_up_in  = 0.d0; tria_low_in = 0.d0;
 quad_up_in  = 0.d0; quad_low_in = 0.d0; n_tht_in    = 259;
 r0_in       = 3.d0; z0_in       = 0.d0; a0_in       = -1.d0; ! a0_in is later set to +1.0 if the user has not changed it with the namelist
@@ -420,7 +429,53 @@ write(*,*) 'N# poloidal angles: ',n_tht
   
 PI = 2.d0 * asin(1.d0)
 
-allocate(r_bnd(n_tht),z_bnd(n_tht),psi_bnd(n_tht))
+!--------------------------------- numerical boundary from file (replaces the analytical one)
+if (trim(bnd_file) /= '') then
+  open(22, file=trim(bnd_file), action='read', status='old', iostat=ierr)
+  if (ierr /= 0) then
+    write(*,*) 'ERROR: cannot open bnd_file = ', trim(bnd_file)
+    stop
+  end if
+  n_file = 0                                   ! count non-empty lines
+  do
+    read(22,'(A)',iostat=ierr) string_in
+    if (ierr /= 0) exit
+    if (len_trim(string_in) > 0) n_file = n_file + 1
+  end do
+  allocate(r_bnd(n_file+1),z_bnd(n_file+1),psi_bnd(n_file+1))
+  rewind(22)
+  i = 0
+  do while (i < n_file)
+    read(22,'(A)') string_in
+    if (len_trim(string_in) == 0) cycle
+    i = i + 1
+    read(string_in,*) r_bnd(i), z_bnd(i)
+  end do
+  close(22)
+  ! close the contour if needed (JOREK expects the last point to equal the first one)
+  close_bnd = ( abs(r_bnd(n_file)-r_bnd(1)) + abs(z_bnd(n_file)-z_bnd(1)) > 1.d-8 )
+  n_tht = n_file
+  if (close_bnd) then
+    n_tht = n_file + 1
+    r_bnd(n_tht) = r_bnd(1)
+    z_bnd(n_tht) = z_bnd(1)
+  end if
+  r_bnd(1:n_tht) = r_bnd(1:n_tht) * R_scale
+  z_bnd(1:n_tht) = z_bnd(1:n_tht) * R_scale
+  write(*,*) 'Numerical JOREK boundary read from ', trim(bnd_file), ': ', n_tht, ' points'
+  if (close_bnd) write(*,*) '  (contour closed automatically by repeating the first point)'
+  if (n_tht > 999) then
+    write(*,*) 'ERROR: more than 999 boundary points are not supported by the namelist output format'
+    stop
+  end if
+  if (minval(r_bnd(1:n_tht)) < xx(1) .or. maxval(r_bnd(1:n_tht)) > xx(nr) .or. &
+      minval(z_bnd(1:n_tht)) < yy(1) .or. maxval(z_bnd(1:n_tht)) > yy(nz)) then
+    write(*,*) 'ERROR: numerical boundary extends outside the EQDSK grid, psi_boundary cannot be evaluated'
+    stop
+  end if
+else
+  allocate(r_bnd(n_tht),z_bnd(n_tht),psi_bnd(n_tht))
+end if
 
 !--------------------------------- interpolate flux using Dierckx spline routine
 iopt= 0 
@@ -464,18 +519,29 @@ allocate(wrk(lwrk),iwrk(kwrk))
 !  write(*,'(4e16.8,i3)') xx(i),yy(nz/2),fout,psirz(i,nz/2),ier
 !enddo
 
-do i=1,n_tht/2
-  angle = 2.d0 * PI * float(i-1)/float(n_tht-1)
-  r_bnd(i) = r0 + a0 * cos(angle + tria_u*sin(angle) + quad_u*sin(2.d0*angle))
-  z_bnd(i) = z0 + a0 * ellip * sin(angle)
-  call bispev(tx,nx,ty,ny,c,kx,ky,r_bnd(i),1,z_bnd(i),1,psi_bnd(i),wrk,lwrk,iwrk,kwrk,ier)
-enddo
-do i=n_tht/2+1,n_tht
-  angle = 2.d0 * PI * float(i-1)/float(n_tht-1)
-  r_bnd(i) = r0 + a0 * cos(angle + tria_l*sin(angle) + quad_l*sin(2.d0*angle))
-  z_bnd(i) = z0 + a0 * ellip * sin(angle)
-  call bispev(tx,nx,ty,ny,c,kx,ky,r_bnd(i),1,z_bnd(i),1,psi_bnd(i),wrk,lwrk,iwrk,kwrk,ier)
-enddo
+if (trim(bnd_file) /= '') then
+  ! --- numerical boundary: only evaluate the flux on the given points
+  do i=1,n_tht
+    call bispev(tx,nx,ty,ny,c,kx,ky,r_bnd(i),1,z_bnd(i),1,psi_bnd(i),wrk,lwrk,iwrk,kwrk,ier)
+    if (ier /= 0) then
+      write(*,*) 'ERROR: bispev failed (ier=',ier,') at boundary point ',i,r_bnd(i),z_bnd(i)
+      stop
+    end if
+  enddo
+else
+  do i=1,n_tht/2
+    angle = 2.d0 * PI * float(i-1)/float(n_tht-1)
+    r_bnd(i) = r0 + a0 * cos(angle + tria_u*sin(angle) + quad_u*sin(2.d0*angle))
+    z_bnd(i) = z0 + a0 * ellip * sin(angle)
+    call bispev(tx,nx,ty,ny,c,kx,ky,r_bnd(i),1,z_bnd(i),1,psi_bnd(i),wrk,lwrk,iwrk,kwrk,ier)
+  enddo
+  do i=n_tht/2+1,n_tht
+    angle = 2.d0 * PI * float(i-1)/float(n_tht-1)
+    r_bnd(i) = r0 + a0 * cos(angle + tria_l*sin(angle) + quad_l*sin(2.d0*angle))
+    z_bnd(i) = z0 + a0 * ellip * sin(angle)
+    call bispev(tx,nx,ty,ny,c,kx,ky,r_bnd(i),1,z_bnd(i),1,psi_bnd(i),wrk,lwrk,iwrk,kwrk,ier)
+  enddo
+end if
 
 ! write r_bnd(j), z_bnd(j)                     
 open(21,file='JOREK_bnd.dat')

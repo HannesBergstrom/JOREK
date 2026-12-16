@@ -24,6 +24,38 @@ subroutine preset_parameters
   nstep    = 0
   nstep_n  = 0
   
+  gamma_rel  = 39.d0
+  re_initialize = 0
+  vpar_re_sign = -1.d0
+  initial_re_current_fraction = 0
+  re_gauss_fact = 0.d0
+  re_gauss_origin = 0.d0
+  re_gauss_width = 0.1d0
+  re_trit_seed = .false.
+  re_compt_seed = .false.
+  re_sec_source = .false.
+  re_sec_source_amp = 1.d0
+  psinorm_aval_threshold = 1000.d0
+  re_adv_fact   = 1.d-3
+  Dre_par = 1.d-8
+  Dre_iso = 1.d-8
+  Dre_num  = 1.d-16
+
+ Dcontrad = .true.
+
+ impdens_init = 0.d0
+
+ imp_inj_flat(1:3)%density_rise = (/ 0., 0., 0. /)
+ imp_inj_flat(1:3)%rise_time = (/ 1.d10, 1.d10, 1.d10 /)
+ imp_inj_flat(1:3)%start_time = (/ 1.d10, 1.d10, 1.d10 /)
+ 
+ deut_inj_flat(1:3)%density_rise = (/ 0., 0., 0. /)
+ deut_inj_flat(1:3)%rise_time = (/ 1.d10, 1.d10, 1.d10 /)
+ deut_inj_flat(1:3)%start_time = (/ 1.d10, 1.d10, 1.d10 /)
+
+
+
+
   eta_T_dependent   = .true.
   eta_coul_log_dep  = .true.
   visco_T_dependent = .true.
@@ -103,6 +135,8 @@ subroutine preset_parameters
   axis_srch_radius     = 99.d0
   delta_psi_GS         = 10000.d0
   newton_GS_fixbnd     = .false.
+  current_ref_fixbnd   = 1.d22
+  FB_Ip_fixbnd         = 1.d0
   newton_GS_freebnd    = .true.
   
   n_R          = 0
@@ -794,6 +828,7 @@ subroutine preset_parameters
   D_neutral_p = 1.d-5
   delta_n_convection = 0
   nimp_bg = 0.
+  bg_imp_radiation = .true.
 
   n_adas = 1
   adas_dir = ' '

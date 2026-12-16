@@ -197,5 +197,15 @@ end if
 
 FFprime_profile = FFprime_profile + FF_1
 
+! --- Scale factor from the Ip feedback of the fixed-boundary equilibrium (current_ref_fixbnd); 1 if not used.
+if (FF_fact_fixbnd .ne. 1.d0) then
+  FFprime_profile  = FFprime_profile  * FF_fact_fixbnd
+  dFF_dpsi         = dFF_dpsi         * FF_fact_fixbnd
+  dFF_dpsi2        = dFF_dpsi2        * FF_fact_fixbnd
+  dFF_dz           = dFF_dz           * FF_fact_fixbnd
+  dFF_dz2          = dFF_dz2          * FF_fact_fixbnd
+  dFF_dpsi_dz      = dFF_dpsi_dz      * FF_fact_fixbnd
+end if
+
 return
 end subroutine FFprime

@@ -507,6 +507,16 @@ subroutine import_binary_restart(node_list, element_list, filename, format_rst, 
     call tr_allocate(dPy_dt,1,index_start+nstep,"dPy_dt",CAT_UNKNOWN)
     dPy_dt = 0.d0
 
+#ifdef WITH_Refluid
+    if (allocated(re_current_t)) call tr_deallocate(re_current_t,"re_current_t",CAT_UNKNOWN)
+    call tr_allocate(re_current_t,1,index_start+nstep,"re_current_t",CAT_UNKNOWN)
+    current_t = 0.d0
+        
+    if (allocated(Ipre_tot_t)) call tr_deallocate(Ipre_tot_t,"Ipre_tot_t",CAT_UNKNOWN)
+    call tr_allocate(Ipre_tot_t,1,index_start+nstep,"Ipre_tot_t",CAT_UNKNOWN)
+    Ipre_tot_t = 0.d0
+#endif
+
 #ifdef JECCD
     if (allocated(energies2)) call tr_deallocate(energies2,"energies2",CAT_UNKNOWN)
     call tr_allocate(energies2,1,n_tor,1,2,1,index_start+nstep,"energies2",CAT_UNKNOWN)
@@ -930,7 +940,7 @@ endif
           node_list%node(i)%values(j,:,var_Ti)= amplitude * node_list%node(i)%values(1,:,var_Ti)
           node_list%node(i)%values(j,:,var_Te)= amplitude * node_list%node(i)%values(1,:,var_Te)
 #else
-          node_list%node(i)%values(j,:,var_T)  = amplitude * node_list%node(i)%values(1,:,var_T)
+          if (var_T > 0) node_list%node(i)%values(j,:,var_T)  = amplitude * node_list%node(i)%values(1,:,var_T)
 #endif
 #ifdef fullmhd
           node_list%node(i)%values(j,:,var_AR)= amplitude * node_list%node(i)%values(1,:,var_AR)
@@ -1529,6 +1539,9 @@ subroutine import_hdf5_restart(node_list, element_list, filename, format_rst, er
   call HDF5_integer_reading(file_id,index_start,'index_now')
   index_now = index_start
   call HDF5_real_reading(file_id,t_start,'t_now')
+  ! --- FF' scale factor from the fixed-boundary Ip feedback (absent in older restart files => keep current value)
+  call h5lexists_f(file_id,'FF_fact_fixbnd',flag_exists,err_exists)
+  if (flag_exists .and. err_exists == 0) call HDF5_real_reading(file_id,FF_fact_fixbnd,'FF_fact_fixbnd')
   call HDF5_char_reading(file_id,t_current_prof_initialized,'current_prof_initialized')
   if (t_current_prof_initialized .eq. 'T') then
     current_prof_initialized = .true.
@@ -1899,6 +1912,18 @@ subroutine import_hdf5_restart(node_list, element_list, filename, format_rst, er
     call tr_allocate(dPy_dt,1,index_start+nstep,"dPy_dt",CAT_UNKNOWN)
     dPy_dt = 0.d0
     call HDF5_array1D_reading(file_id,dPy_dt,'dPy_dt')
+
+#ifdef WITH_Refluid
+    if (allocated(re_current_t)) call tr_deallocate(re_current_t,"re_current_t",CAT_UNKNOWN)
+    call tr_allocate(re_current_t,1,index_start+nstep,"re_current_t",CAT_UNKNOWN)
+    re_current_t = 0.d0
+    call HDF5_array1D_reading(file_id,re_current_t,'re_current_t')
+    
+    if (allocated(Ipre_tot_t)) call tr_deallocate(Ipre_tot_t,"Ipre_tot_t",CAT_UNKNOWN)
+    call tr_allocate(Ipre_tot_t,1,index_start+nstep,"Ipre_tot_t",CAT_UNKNOWN)
+    Ipre_tot_t = 0.d0
+    call HDF5_array1D_reading(file_id,Ipre_tot_t,'Ipre_tot_t')
+#endif   
 
 #ifdef JECCD                   
     if (allocated(t_energies2))   call tr_deallocate(t_energies2,"t_energies2",CAT_UNKNOWN)
@@ -2389,7 +2414,7 @@ subroutine import_hdf5_restart(node_list, element_list, filename, format_rst, er
           node_list%node(i)%values(m,:,var_Ti)   = amplitude * node_list%node(i)%values(1,:,var_Ti)
           node_list%node(i)%values(m,:,var_Te)   = amplitude * node_list%node(i)%values(1,:,var_Te)
 #else
-          node_list%node(i)%values(m,:,var_T)    = amplitude * node_list%node(i)%values(1,:,var_T)
+          if (var_T > 0) node_list%node(i)%values(m,:,var_T)    = amplitude * node_list%node(i)%values(1,:,var_T)
 #endif
 #ifdef fullmhd
           node_list%node(i)%values(m,:,var_AR)= amplitude * node_list%node(i)%values(1,:,var_AR)

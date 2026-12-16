@@ -307,6 +307,7 @@ subroutine export_hdf5_restart(node_list,element_list,filename,aux_node_list)
   use hdf5_io_module
   use tr_module
   use mod_parameters
+  use mod_prescribed_T, only: prescribed_T
 #endif
  
   implicit none
@@ -590,6 +591,9 @@ subroutine export_hdf5_restart(node_list,element_list,filename,aux_node_list)
   ! -> Save parameters
   call HDF5_integer_saving(file_id,jorek_model,'jorek_model'//char(0))
   call HDF5_integer_saving(file_id,n_var,'n_var'//char(0))
+  ! -> Which variables are evolved (informative; allows converting restart files between variable sets)
+  call HDF5_integer_saving(file_id,merge(1,0,with_rho),'with_rho'//char(0))
+  call HDF5_integer_saving(file_id,merge(0,1,prescribed_T),'with_T'//char(0))
   call HDF5_integer_saving(file_id,n_dim,'n_dim'//char(0))
   call HDF5_integer_saving(file_id,n_order,'n_order'//char(0))
   call HDF5_integer_saving(file_id,n_tor,'n_tor'//char(0))
@@ -722,6 +726,7 @@ subroutine export_hdf5_restart(node_list,element_list,filename,aux_node_list)
   call HDF5_real_saving(file_id,visco_par,'visco_par'//char(0))
   call HDF5_integer_saving(file_id,index_now,'index_now'//char(0)) 
   call HDF5_real_saving(file_id,t_now,'t_now'//char(0))
+  call HDF5_real_saving(file_id,FF_fact_fixbnd,'FF_fact_fixbnd'//char(0))
   call HDF5_real_saving(file_id,central_density,'central_density'//char(0))
   call HDF5_real_saving(file_id,central_mass,'central_mass'//char(0))
   call HDF5_real_saving(file_id,F0,'F0'//char(0))
@@ -810,6 +815,10 @@ subroutine export_hdf5_restart(node_list,element_list,filename,aux_node_list)
      call HDF5_array1D_saving(file_id,Py_t(1:index_now),index_now,'Py_t'//char(0))
      call HDF5_array1D_saving(file_id,dPx_dt(1:index_now),index_now,'dPx_dt'//char(0))
      call HDF5_array1D_saving(file_id,dPy_dt(1:index_now),index_now,'dPy_dt'//char(0))
+#ifdef WITH_Refluid
+     call HDF5_array1D_saving(file_id,re_current_t(1:index_now),index_now,'re_current_t'//char(0))
+     call HDF5_array1D_saving(file_id,Ipre_tot_t(1:index_now),index_now,'Ipre_tot_t'//char(0))
+#endif
 
 #ifdef JECCD                   
      call HDF5_array3D_saving(file_id,t_energies2, &
