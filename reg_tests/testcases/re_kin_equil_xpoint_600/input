@@ -145,8 +145,8 @@
  part_group_configs(1)%type            = 'particle_kinetic_relativistic'
  part_group_configs(1)%n_particles     = 1e4
  part_group_configs(1)%mass            = 0.000548579870184805
- part_group_configs(1)%init_function   = 'equilibrium'
- ! num_re is IGNORED by init_function='equilibrium': the marker weights are
+ part_group_configs(1)%init_function   = 're_equilibrium'
+ ! n_particles_total is IGNORED by init_function='re_equilibrium': the marker weights are
  ! normalized such that the marker current equals the I_RE of the
  ! drift-surface equilibrium (re_equilibrium.dat) exactly.
 

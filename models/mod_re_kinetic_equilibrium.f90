@@ -1036,7 +1036,7 @@ end function re_eq_edge_factor_deriv
 !> Nprof at the RAW (unclipped) label: the raw table times the edge factor
 !> (beam envelope and wall taper). This function MUST be used wherever the
 !> source density is evaluated (and its counterpart in
-!> particles/initialisers/initialisers_RE.f90 kept in sync).
+!> particles/initialisers/mod_re_equilibrium_init.f90 kept in sync).
 function re_eq_nprof_at(lraw) result(nval)
   implicit none
   real*8, intent(in) :: lraw
@@ -3315,7 +3315,7 @@ end function re_eq_interp_q
 !> re_equilibrium.dat: everything the kinetic marker initializer needs to
 !> sample the stationary density n_s ~ w_s Nprof(Ahat_s)/R. Plain text with
 !> a versioned header (kept easily extensible; the reader lives in
-!> particles/initialisers/initialisers_RE.f90 and must be kept in sync).
+!> particles/initialisers/mod_re_equilibrium_init.f90 and must be kept in sync).
 subroutine re_eq_write_output(my_id, node_list, element_list, bnd_node_list)
   use constants, only: MASS_ELECTRON, SPEED_OF_LIGHT, EL_CHG
   use data_structure

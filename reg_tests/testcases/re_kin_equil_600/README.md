@@ -12,10 +12,10 @@ Tests the `re_kinetic_equilibrium` feature end to end with model 600 and the
    `re_eq_convergence.log`.
 2. `kinetic_main` (restart=.t., restart_particles=.f.) initializes the
    full-orbit RE markers from the stationary per-class density
-   `n_s ~ w_s Nprof(Ahat_s)/R` (init_function='equilibrium') and runs a few
+   `n_s ~ w_s Nprof(Ahat_s)/R` (init_function='re_equilibrium') and runs a few
    coupled steps; the regression run restarts from `part_restart.h5`.
    The marker weights are normalized so the marker-carried toroidal current
-   equals the equilibrium I_RE exactly (`num_re` is ignored): a mismatch
+   equals the equilibrium I_RE exactly (`n_particles_total` is ignored): a mismatch
    leaves eta*(j - j_RE) finite and the current channel decays resistively,
    drifting inboard.
 

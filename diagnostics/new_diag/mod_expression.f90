@@ -142,6 +142,9 @@ module mod_expression
     call add(exprs_all, 'u           ', 'Velocity Stream Function                              ')
     call add(exprs_all, 'Phi         ', 'Electric Potential Phi                                ')
     call add(exprs_all, 'qpar_tot    ', 'Total parallel heat-flux (conduc + convec + kin)      ')
+    call add(exprs_all, 'qpar_e      ', 'Electron parallel heat-flux (conduction + enthalpy)   ')
+    call add(exprs_all, 'qpar_i      ', 'Ion parallel heat-flux (conduction + enthalpy + kin)  ')
+    call add(exprs_all, 'partF_par   ', 'Ambipolar main-plasma particle flux parallel to B     ')
     call add(exprs_all, 'zj          ', 'Toroidal Current Density Multiplied by 1/R            ')
     call add(exprs_all, 'currdens    ', 'Physical Toroidal Current Density (== zj/R)           ')
     call add(exprs_all, 'currdens_re ', 'RE Toroidal Current Density (rep; cf currdens)        ')
@@ -641,7 +644,7 @@ module mod_expression
     type(type_element)       :: element
     type(type_node)          :: nodes(n_vertex_max)
     type(type_node)          :: aux_nodes(n_vertex_max)
-    integer :: ipolpos, jpolpos, itorpos, iexpr, ielm, i, j, k, i_tor, n, i_rep
+    integer :: ipolpos, jpolpos, itorpos, iexpr, ielm, i, j, k, i_tor, n, n_aux, i_rep
     real*8  :: xjac, xjac_R, xjac_Z, R, R_s, R_t, R_st, R_ss, R_tt, Z, Z_s, Z_t, Z_st, Z_ss, Z_tt, &
       s, t, H(n_vertex_max,n_degrees), H_s(n_vertex_max,n_degrees), H_t(n_vertex_max,n_degrees),   &
       H_st(n_vertex_max,n_degrees), H_ss(n_vertex_max,n_degrees), H_tt(n_vertex_max,n_degrees),    &
@@ -680,8 +683,8 @@ module mod_expression
     real*8  ::  ZKpar_flux, ZKipar_flux, ZKepar_flux, ZKpar_flux_norm, ZKipar_flux_norm, ZKepar_flux_norm,   &
                 ZKperp_flux_norm, ZKiperp_flux_norm, ZKeperp_flux_norm,                                      &
                 pres_flux_par, kin_flux_par, pres_flux_par_norm, kin_flux_par_norm,                          &
-                pres_flux_tot_norm, kin_flux_tot_norm, Dpar_flux_norm, Dperp_flux_norm, neut_part_flux_norm, &
-                partF_cnv_par_norm, partF_cnv_tot_norm, ExB_norm 
+                pres_flux_tot_norm, kin_flux_tot_norm, Dpar_flux, Dpar_flux_norm, Dperp_flux_norm,            &
+                neut_part_flux_norm, partF_cnv_par, partF_cnv_par_norm, partF_cnv_tot_norm, ExB_norm
     
     ! --- Normalization factors
     real*8  :: rho_norm, fact_time, fact_mu_zero, fact_ne, fact_rho, fact_T, fact_vpar,            &
@@ -906,11 +909,15 @@ module mod_expression
                 hhz    = HZ   (i_tor)
                 hhz_p  = HZ_p (i_tor)
                 hhz_pp = HZ_pp(i_tor)
-                vv(:)  = 0.d0
-                vv(1:n_var)  = nodes(i)%values(i_tor,j,:)
-		            va(:)  = 0.d0
-              if(export_aux_node_list .and. allocated(aux_node_list%node)) then
-                   va(1:n_var)  = aux_nodes(i)%values(i_tor,j,:)
+                vv(:) = 0.d0
+                vv(1:n_var) = nodes(i)%values(i_tor,j,:)
+                va(:) = 0.d0
+                n_aux = 0
+                if (export_aux_node_list .and. allocated(aux_node_list%node)) then
+                  if (allocated(aux_nodes(i)%values)) then
+                    n_aux = min(n_var, size(aux_nodes(i)%values, 3))
+                    if (n_aux > 0) va(1:n_aux) = aux_nodes(i)%values(i_tor,j,1:n_aux)
+                  endif
                 endif
                 
                 ! --- Poloidal Flux
@@ -1024,8 +1031,8 @@ module mod_expression
                 rimp0_pp  = rimp0_pp    + vv(var_rhoimp) * sz * hh    * hhz_pp
 
                 ! --- Particle projections
-                do n = 1, min(n_var, LEN_AUX)
-                   aux(n) = aux(n) + va(n) * sz * hh    * hhz
+                do n = 1, min(n_aux, LEN_AUX)
+                  aux(n) = aux(n) + va(n) * sz * hh * hhz
                 end do
 
                 ! --- AR
@@ -1075,6 +1082,17 @@ module mod_expression
               end do
             end do
           end do
+
+          if (.not. with_rho) then
+            r0       = 1.d0
+            r0_s     = 0.d0
+            r0_t     = 0.d0
+            r0_ss    = 0.d0
+            r0_tt    = 0.d0
+            r0_st    = 0.d0
+            r0_p     = 0.d0
+            r0_pp    = 0.d0
+          endif
           
           ! --- Construct Cartesian Derivatives of Variables.
           ps0_R    = (   Z_t * ps0_s - Z_s * ps0_t ) / xjac
@@ -1492,11 +1510,13 @@ module mod_expression
           end if
 
    
-          Dpar_flux_norm   = - D_par  * (BR*r0_R + BZ*T0_Z + Btor*T0_p/R) * Bnorm / BB2
-          Dperp_flux_norm  = - D_prof * ( r0_R*nmlR + T0_Z*nmlZ)                       &                              
-                             + D_prof * (BR*r0_R + BZ*T0_Z + Btor*T0_p/R) * Bnorm / BB2 
+          Dpar_flux        = - D_par * (BR*r0_R + BZ*r0_Z + Btor*r0_p/R) / Btot
+          Dpar_flux_norm   = Dpar_flux * Bnorm / Btot
+          Dperp_flux_norm  = - D_prof * ( r0_R*nmlR + r0_Z*nmlZ)                       &                              
+                             + D_prof * (BR*r0_R + BZ*r0_Z + Btor*r0_p/R) * Bnorm / BB2 
     
-          partF_cnv_par_norm =   r0 * Vpar_tot * Bnorm / Btot                           !  p v_par·n
+          partF_cnv_par      =   r0 * Vpar_tot                                           !  n v_par
+          partF_cnv_par_norm =   partF_cnv_par * Bnorm / Btot                            !  n v_par·n
           partF_cnv_tot_norm =   r0 * ( VR * nmlR + VZ * nmlZ )                         !  n v·n
     
 #if (defined WITH_Neutrals) && (!defined WITH_Impurities)
@@ -1799,6 +1819,15 @@ module mod_expression
 
               case ( 'qpar_tot' )
                 res = (ZKpar_flux + kin_flux_par + pres_flux_par) * fact_flux
+
+              case ( 'qpar_e' )
+                res = (ZKepar_flux + gamma/(gamma-1.d0) * Pe0 * Vpar_tot) * fact_flux
+
+              case ( 'qpar_i' )
+                res = (ZKipar_flux + gamma/(gamma-1.d0) * Pi0 * Vpar_tot + kin_flux_par) * fact_flux
+
+              case ( 'partF_par' )
+                res = (Dpar_flux + partF_cnv_par) * fact_ne / fact_time
  
               case ( 'zj' )
                 res = zj0 / fact_mu_zero
