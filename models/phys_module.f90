@@ -348,6 +348,7 @@ module phys_module
   logical :: re_trit_seed		  !< Tritium seed
   logical :: re_compt_seed		  !< Compton seed
   logical :: re_sec_source		  !< Avalanche source
+  real*8  :: re_sec_source_amp		  !< Artificial scaling factor applied to the avalanche source (default 1)
   real*8  :: psinorm_aval_threshold	  !< Upper bound of psi_norm beyond which RE avalanche is set to zero
   real*8  :: vpar_re_sign		  !< Direction of RE parallel motion (+1 or -1)
   real*8  :: re_adv_fact		  !< fraction of speed-of-light used for RE parallel advection. Real value less than or equal to 1

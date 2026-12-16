@@ -304,7 +304,7 @@ real*8     :: nre, nre_x, nre_y, nre_s, nre_t, nre_p, nre_ss, nre_st, nre_tt, nr
 real*8     :: Bgrad_nre_star,     Bgrad_nre, Bgrad_nre_k_star
 real*8     :: Bgrad_nre_star_psi, Bgrad_nre_psi, Bgrad_nre_nre, Bgrad_nre_nre_n
 
-fact_ress = 1.d0
+fact_ress = re_sec_source_amp   ! artificial scaling of the avalanche source (default 1)
 if (re_sec_source .eqv. .false.) fact_ress = 0.d0
 fact_recompt = 1.d0
 if (re_compt_seed .eqv. .false.) fact_recompt = 0.d0

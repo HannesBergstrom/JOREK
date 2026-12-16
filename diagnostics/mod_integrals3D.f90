@@ -342,7 +342,7 @@ endif
 #endif
 
 
-fact_ress = 1.d0
+fact_ress = re_sec_source_amp   ! artificial scaling of the avalanche source (default 1)
 if (re_sec_source .eqv. .false.) fact_ress = 0.d0
 
 max_eciter = 40

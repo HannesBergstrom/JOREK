@@ -1054,6 +1054,7 @@ write(*,'(1x,a)',advance='no') ' USE_DOMM            : '
      write(*,LOGI_FMT) 're_trit_seed        ',  re_trit_seed
      write(*,LOGI_FMT) 're_compt_seed       ',  re_compt_seed
      write(*,LOGI_FMT) 're_sec_source       ',  re_sec_source
+     write(*,REAL_FMT) 're_sec_source_amp   ',  re_sec_source_amp
      write(*,REAL_FMT) 'psinorm_aval_threshold',  psinorm_aval_threshold
      write(*,REAL_FMT) 're_adv_fact         ',  re_adv_fact
      write(*,REAL_FMT) 'Dre_par             ',  Dre_par

@@ -34,6 +34,7 @@ subroutine preset_parameters
   re_trit_seed = .false.
   re_compt_seed = .false.
   re_sec_source = .false.
+  re_sec_source_amp = 1.d0
   psinorm_aval_threshold = 1000.d0
   re_adv_fact   = 1.d-3
   Dre_par = 1.d-8
